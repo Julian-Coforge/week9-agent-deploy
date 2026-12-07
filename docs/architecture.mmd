@@ -1,0 +1,72 @@
+flowchart LR
+  classDef role fill:#fff4d6,stroke:#b58900,color:#222
+  classDef temp fill:#fde2e2,stroke:#c0392b,stroke-dasharray:5 3,color:#222
+  classDef sec fill:#e3f2e3,stroke:#2e7d32,color:#222
+  classDef ext fill:#eceff1,stroke:#546e7a,color:#222
+
+  subgraph DEV["Developer workstation and CI"]
+    direction TB
+    SRC["week9-agent-deploy repo<br/>vendored Week 8 'underwriting' pkg<br/>intake agent + LLMClient port<br/>Anthropic | Bedrock | Ollama adapters"]
+    GHA["GitHub Actions CI<br/>ruff, mypy, pytest -m 'not slow'<br/>terraform validate, pip-audit<br/>docker build + image checks<br/>(no AWS credentials)"]
+    TF["Terraform<br/>IAM, VPC, SG, endpoints,<br/>ECR, task definitions<br/>apply / destroy"]
+    BUILD["docker buildx build<br/>tag = git SHA"]
+    SRC --> GHA
+    SRC --> BUILD
+  end
+
+  subgraph AWS["AWS account, us-east-1"]
+    direction TB
+    subgraph IAM["IAM (least privilege)"]
+      EXR["Execution role<br/>ecr pull: 1 repo<br/>logs:PutLogEvents: 1 log group<br/>secretsmanager:GetSecretValue: 1 secret (anthropic variant only)"]:::role
+      TRA["Task role, anthropic variant<br/>no permissions"]:::role
+      TRB["Task role, bedrock variant<br/>bedrock:InvokeModel: 1 model ARN"]:::role
+    end
+    ECR[("ECR repo<br/>immutable tags<br/>scan on push")]
+    subgraph VPC["VPC, 1 AZ"]
+      direction TB
+      subgraph PRIV["Private subnet (no IGW route)"]
+        TASK["Fargate task: intake<br/>uw run test_input.json --step intake<br/>PII redaction log filter"]
+        SG{{"Task SG<br/>inbound: none<br/>outbound: 443 only"}}:::sec
+        VPCE["Interface endpoints<br/>ecr.api, ecr.dkr, logs,<br/>secretsmanager, bedrock-runtime<br/>+ S3 gateway endpoint"]:::sec
+      end
+      subgraph PUB["Public subnet (anthropic demo only)"]
+        NAT["NAT gateway<br/>temporary, destroyed after demo"]:::temp
+      end
+    end
+    CW[("CloudWatch Logs<br/>/week9/intake, 7-day retention<br/>JSON logs + spans, redacted")]
+    SM[("Secrets Manager<br/>ANTHROPIC_API_KEY")]
+    BR["Amazon Bedrock<br/>Claude (same model as API)"]
+  end
+
+  ANT["Anthropic API<br/>Claude Opus 5.5"]:::ext
+
+  subgraph ONPREM["Simulated on-prem: Mac + Docker"]
+    direction TB
+    TARBALL["Pre-staged artefacts<br/>docker save image tarball<br/>model weights volume"]
+    subgraph AIRGAP["docker network --internal uw-airgap (no route out)"]
+      AGENT["intake container<br/>UW_LLM_BACKEND=ollama<br/>OLLAMA_HOST=http://ollama:11434"]
+      OLL["Ollama container<br/>llama3.2:3b"]
+    end
+    PROBE["Air-gap probe<br/>curl api.anthropic.com: FAIL<br/>pip install: FAIL<br/>ollama /api/tags: OK"]:::sec
+    TARBALL --> AGENT
+    TARBALL --> OLL
+    AGENT -- "HTTP 11434" --> OLL
+    PROBE -.-> AGENT
+  end
+
+  TF --> IAM
+  TF --> VPC
+  TF --> ECR
+  BUILD -- "docker push" --> ECR
+  ECR -- "image pull via endpoints" --> VPCE
+  VPCE --> TASK
+  EXR -. "assumed by ECS agent" .-> TASK
+  TRA -. "anthropic variant" .-> TASK
+  TRB -. "bedrock variant" .-> TASK
+  SG --- TASK
+  TASK -- "logs via endpoint" --> CW
+  TASK -- "secret at start (anthropic only)" --> SM
+  TASK -- "bedrock variant: PrivateLink, no NAT" --> BR
+  TASK -- "anthropic variant: HTTPS" --> NAT
+  NAT --> ANT
+  BUILD -. "docker save" .-> TARBALL
