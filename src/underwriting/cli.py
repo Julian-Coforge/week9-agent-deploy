@@ -11,6 +11,7 @@ path (WEE-5). ``build_llm`` picks the backend from ``UW_LLM_BACKEND`` and the mo
 
 import argparse
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -22,6 +23,7 @@ from underwriting.domain.errors import PermanentError, TransientError
 from underwriting.domain.models import RawApplication
 from underwriting.observability.masking import mask_identifier
 from underwriting.observability.pricing import call_cost_usd
+from underwriting.observability.redaction import PiiRedactionFilter, install_redaction
 from underwriting.observability.usage import UsageRecorder
 from underwriting.ports import LLMClient
 
@@ -30,6 +32,8 @@ DEFAULT_BACKEND = "anthropic"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_EFFORT = "low"
 REQUEST_TIMEOUT_SECONDS = 60.0
+
+LOG_HANDLER_NAME = "uw-stdout"
 
 EXIT_OK = 0
 EXIT_PERMANENT_FAILURE = 2
@@ -64,6 +68,22 @@ def run_intake(application: RawApplication, llm: LLMClient, out: TextIO) -> int:
             file=out,
         )
     return EXIT_OK
+
+
+def configure_logging(stream: TextIO, root_logger: logging.Logger) -> PiiRedactionFilter:
+    """Send log lines to ``stream`` (stdout: CloudWatch on Fargate), redacted (WEE-7).
+
+    Replaces a handler this function installed before, so calling it twice cannot
+    write each line twice. Redaction is attached to every handler on the root logger,
+    because records from SDK loggers propagate to root's handlers, not its filters.
+    """
+    for handler in [h for h in root_logger.handlers if h.get_name() == LOG_HANDLER_NAME]:
+        root_logger.removeHandler(handler)
+    handler = logging.StreamHandler(stream)
+    handler.set_name(LOG_HANDLER_NAME)
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.INFO)
+    return install_redaction(root_logger)
 
 
 LLMBuilder = Callable[[str, float, Mapping[str, str]], LLMClient]
@@ -147,8 +167,13 @@ def main(
     argv: Sequence[str] | None = None,
     llm_factory: Callable[[float], LLMClient] = build_llm_from_environment,
     out: TextIO = sys.stdout,
+    root_logger: logging.Logger | None = None,
 ) -> int:
-    """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes."""
+    """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes.
+
+    Logging is configured before anything else runs, so no line escapes redaction.
+    """
+    configure_logging(out, root_logger or logging.getLogger())
     args = _parser().parse_args(argv)
     application = load_application(args.application)
     llm = llm_factory(args.request_timeout)
