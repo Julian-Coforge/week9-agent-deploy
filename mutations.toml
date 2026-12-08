@@ -49,3 +49,9 @@ name = "a test with four assertions is allowed"
 file = "tests/test_style_guard.py"
 old = 'MAX_ASSERTIONS_PER_TEST = 4'
 new = 'MAX_ASSERTIONS_PER_TEST = 3'
+
+[[mutation]]
+name = "make test-slow never runs a paid eval test"
+file = "Makefile"
+old = '-m "slow and not eval"'
+new = '-m slow'
