@@ -109,21 +109,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Detect Dockerfile
-        id: detect
-        run: |
-          if [ -f Dockerfile ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No Dockerfile yet (added in M5); skipping."
-          fi
+      # A fake secret where a real .env would sit, so the image check proves .dockerignore
+      # and the named COPY lines keep it out of the image.
+      - name: Plant a canary .env
+        run: echo "ANTHROPIC_API_KEY=canary-not-a-real-key" > .env
 
       - uses: docker/setup-buildx-action@v4
-        if: steps.detect.outputs.present == 'true'
 
       - name: Build
-        if: steps.detect.outputs.present == 'true'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -133,5 +126,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Image checks (no .env in the image, non-root user, `uw --help` exits 0) are added
-      # here in M4/M5 alongside the Dockerfile, test-first.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: make install
+
+      - name: Image checks (no .env, non-root user, starts read-only)
+        run: make image-check IMAGE=week9-intake:ci
