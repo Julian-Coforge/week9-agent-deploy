@@ -27,7 +27,7 @@ Use them on every task. Do not substitute personal variants.
 
 ```bash
 make setup        # once per clone: .venv, pinned tools, git hook, .env from .env.example
-make check        # before every commit: ruff format check, ruff, mypy --strict, fast tests with coverage floor, pip-audit
+make check        # before every commit: ruff format check, ruff, mypy --strict, pyright strict, fast tests with coverage floor, pip-audit
 make test         # fast tests only (default markers: not slow and not eval)
 make test-slow    # real Ollama / Bedrock / Docker, local only
 make mutation     # breaks each rule in mutations.toml; every one must be killed by the fast tests

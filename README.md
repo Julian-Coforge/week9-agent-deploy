@@ -9,7 +9,7 @@ Needs Python 3.12+ and Docker Desktop. Terraform is only needed for the AWS half
 ```bash
 make setup                 # .venv, pinned dev tools, git hook, .env from .env.example
 source .venv/bin/activate
-make check                 # what CI runs: format check, lint, mypy --strict, fast tests with coverage, pip-audit
+make check                 # what CI runs: format check, lint, mypy --strict, pyright strict, fast tests with coverage, pip-audit
 ```
 
 `make help` lists every target. The git hook blocks commits on `main`, runs ruff, and refuses staged secret, key, Terraform state and oversized files.
