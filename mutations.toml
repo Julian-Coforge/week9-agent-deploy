@@ -92,3 +92,9 @@ name = "Sonnet 5.5 is priced at its published rate"
 file = "src/underwriting/observability/pricing.py"
 old = '"claude-sonnet-5-5": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00)'
 new = '"claude-sonnet-5-5": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=1.00)'
+
+[[mutation]]
+name = "an expected profile never holds the full national ID"
+file = "eval/expected/app_001_low_risk.json"
+old = '"national_id": "***-**-6789"'
+new = '"national_id": "123-45-6789"'
