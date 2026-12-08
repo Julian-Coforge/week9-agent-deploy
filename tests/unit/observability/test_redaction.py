@@ -167,9 +167,9 @@ def test_redact_record_with_model_in_args_hides_name() -> None:
 
 
 def test_redact_record_with_listed_extra_attribute_replaces_value() -> None:
-    record = _record("intake done", national_id=SSN)
+    record = _record("intake done", full_name="Priya Raman")
 
-    assert vars(redact_record(record))["national_id"] == REDACTED
+    assert vars(redact_record(record))["full_name"] == REDACTED
 
 
 def test_redact_record_with_exception_masks_traceback_text() -> None:
