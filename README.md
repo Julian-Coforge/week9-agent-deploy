@@ -14,6 +14,22 @@ make check                 # what CI runs: format check, lint, mypy --strict, py
 
 `make help` lists every target. The git hook blocks commits on `main`, runs ruff, and refuses staged secret, key, Terraform state and oversized files.
 
+## Running the intake agent
+
+```bash
+uw run docs/test_input.json --step intake
+```
+
+`.env` picks the backend and model. `cli.build_llm` is the only place the backend is chosen.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `UW_LLM_BACKEND` | `anthropic` | `anthropic` today; `ollama` arrives in M3 and `bedrock` in M6. Any other value fails with a `ValueError`. |
+| `UNDERWRITING_MODEL` | `claude-sonnet-5-5` | Model ID passed to the backend. It must have a price in `observability/pricing.py`. |
+| `UNDERWRITING_EFFORT` | `low` | Anthropic effort level. |
+
+Each run prints the model, token counts and cost for every call.
+
 ## Layout
 
 ```
