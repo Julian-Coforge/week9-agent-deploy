@@ -57,9 +57,10 @@ make tf-check     # terraform fmt + validate
 **Security and cost**
 - Never read, print or commit `.env`, keys, or AWS account IDs. Secrets come from `.env` locally and Secrets Manager on AWS.
 - No national IDs or other PII in logs; the redaction filter (M2) must cover every handler.
-- IAM: no `*` in Action or Resource except `ecr:GetAuthorizationToken`; every permission gets a justification row in `docs/DEPLOYMENT.md`.
+- IAM: no `*` in Action. No `*` in Resource except two named cases: `ecr:GetAuthorizationToken`, and the `:log-stream:*` suffix on the one intake log group. Every permission gets a justification row in `docs/DEPLOYMENT.md`.
+- The AWS account is shared with other teams. Every named resource starts with `cohort2-teamjulian-underwriting` and carries the tags `Cohort=cohort2`, `Team=teamjulian`, `Project=underwriting`. Never touch a resource outside the prefix.
 - Tests and CI never call a paid model or hold cloud credentials. Paid tests are marked `eval`.
-- Never run `terraform apply`, `terraform destroy`, `aws ... run-task` or `docker push` without the owner's explicit go-ahead. Remind the owner to destroy idle infrastructure (endpoints cost about $1.20 a day).
+- Never run `terraform apply`, `terraform destroy`, `aws ... run-task` or `docker push` without the owner's explicit go-ahead. Use the Admin role only for `terraform apply`, `terraform destroy` and `run-task`; everything else, read-only work included, runs under Power User. Always pass `--profile`. Remind the owner to destroy idle infrastructure (endpoints cost about $1.20 a day).
 
 **Docs**
 - Update `README.md` and `docs/PLAN.md` when behaviour or setup changes.
