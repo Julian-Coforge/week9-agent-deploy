@@ -16,7 +16,7 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 **Main risks:** newer Claude models on Bedrock may need an inference profile, which changes the IAM resource ARNs; NAT gateways and interface endpoints cost money even when idle.
 
-**Estimated cost:** about **$3.45 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is under $1 (estimate).
+**Estimated cost:** about **$3.00 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.25 (from the measured M0 run).
 
 **First milestone:** M0. Bring the intake agent into this repo, run it locally on the chosen test input, and record the Claude baseline output.
 
@@ -205,11 +205,11 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 | Secrets Manager, ECR storage, CloudWatch Logs | A few cents at this volume | **Unverified**, expected under $0.10 total |
 | Ollama on the Mac | $0 marginal | Hardware and electricity not costed |
 
-### Unit cost per intake run (estimate)
+### Unit cost per intake run (measured in M0)
 
-Assumes about 2,000 input tokens and 800 output tokens per run. M0 replaces this with measured token counts from Week 8's observability.
+Measured on 2026-12-08: Sonnet 5.5 on the frozen test input (APP-003) used 1,220 input and 145 output tokens (`eval/baseline/app_003_anthropic.json`). The planning estimate was 2,000 in and 800 out ($0.012). Bedrock's Sonnet price is still unverified, so the paid-backend rows below assume the API rate.
 
-- **Tokens (Sonnet 5.5):** 2,000 × $2/M + 800 × $10/M = $0.004 + $0.008 = **$0.012 per run** (Opus 5.5 would be $0.024)
+- **Tokens (Sonnet 5.5):** 1,220 × $2/M + 145 × $10/M = $0.00244 + $0.00145 = **$0.0039 per run** (Opus 5.5 would be $0.0078)
 - **Fargate (0.25 vCPU, 0.5 GB, billed at the 1-minute minimum):** 0.25 × 60 × $0.000011244 + 0.5 × 60 × $0.000001235 = $0.00017 + $0.00004 = **~$0.0002 per run**
 - **Ollama:** **$0** marginal, but slower (latency is measured in the eval).
 
@@ -226,12 +226,12 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 
 | Item | Arithmetic | Estimate |
 |---|---|---|
-| Eval, paid backends | 3 apps × 3 repeats × 2 paid backends = 18 runs × $0.012 | $0.22 |
-| Dev and debug runs | ~40 runs × $0.012 | $0.48 |
+| Eval, paid backends | 3 apps × 3 repeats × 2 paid backends = 18 runs × $0.0039 | $0.07 |
+| Dev and debug runs | ~40 runs × $0.0039 | $0.16 |
 | Endpoints | ~2 days up × $1.20 | $2.40 |
 | NAT | ~3 hours × $0.05 | $0.15 |
 | Fargate, ECR, logs, secret | | < $0.20 |
-| **Total** | | **~$3.45** |
+| **Total** | | **~$3.00** |
 
 ### Measurement, controls and reporting
 - **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 adds the Sonnet 5.5 entry (the baseline run needs it), M3 adds the Ollama model ($0), and M6 adds the Bedrock model ID. This keeps the "fail loudly" behaviour.
