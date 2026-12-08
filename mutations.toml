@@ -145,8 +145,9 @@ new = 'USER root'
 [[mutation]]
 name = "the base image is pinned by digest"
 file = "Dockerfile"
-old = '@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016'
-new = ''
+# Independent of the digest value, so a Dependabot base-image update does not make it stale.
+old = '@sha256:'
+new = "\n# digest removed: "
 
 [[mutation]]
 name = "the image starts uw directly, not under a shell"
