@@ -247,8 +247,10 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 - **Per stage:** `input_loaded` (file, sha256, field count), `validation_ok|failed`, `llm_request` (backend, model, prompt_version), `llm_response` (tokens, latency_ms, cost_usd, attempt), `output_validated`, `run_complete` (status, total_ms).
 - **Never logged:** API keys or secrets; national IDs; full prompt or response bodies at INFO. Prompt and response bodies may appear only at DEBUG, only locally, and only after redaction.
 - **PII redaction (scope item 5):** a logging filter applied to the root logger, so it covers every handler:
-  1. Field-based: known PII keys in `RawApplication` (national ID and similar, confirmed in M0) are replaced with `"[REDACTED]"` before serialisation.
-  2. Pattern-based: regexes for national-ID formats found in the test data (for example `\b\d{3}-\d{2}-\d{4}\b` for SSN style) catch values in free text.
+  1. Field-based: these keys are replaced with `"[REDACTED]"` before serialisation, wherever they appear (Julian decided 2026-12-08, M0):
+     - `RawApplication`: `submitted_text` (it holds the name, date of birth and street address), and the `form_fields` keys `national_id` and `email`.
+     - `ApplicantProfile`: `full_name`, `date_of_birth`, `national_id` and `property_postcode`.
+  2. Pattern-based: regexes for formats found in the test data catch values in free text: SSN-style national IDs (`\b\d{3}-\d{2}-\d{4}\b`) and email addresses.
   3. Fail closed: if the filter raises, the line is dropped and a counter goes up. The raw line is never emitted.
   
   Reason: field-based redaction is precise but misses PII inside free text. Patterns catch those, but cannot know every format. Using both covers more than either one alone.
@@ -426,6 +428,8 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 **M2 (shared)**
 - `redact_with_national_id_field_replaces_value`
 - `redact_with_national_id_in_free_text_masks_pattern`
+- `redact_with_each_listed_pii_field_replaces_value` (parametrized over the §5 list)
+- `redact_with_email_in_free_text_masks_pattern`
 - `redact_with_no_pii_returns_line_unchanged`
 - `redact_does_not_mutate_input_record`
 - `filter_when_redaction_raises_drops_line`
