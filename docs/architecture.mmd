@@ -35,10 +35,10 @@ flowchart LR
     end
     CW[("CloudWatch Logs<br/>/week9/intake, 7-day retention<br/>JSON logs + spans, redacted")]
     SM[("Secrets Manager<br/>ANTHROPIC_API_KEY")]
-    BR["Amazon Bedrock<br/>Claude (same model as API)"]
+    BR["Amazon Bedrock<br/>Claude Sonnet 5.5 (same model as API)"]
   end
 
-  ANT["Anthropic API<br/>Claude Opus 5.5"]:::ext
+  ANT["Anthropic API<br/>Claude Sonnet 5.5"]:::ext
 
   subgraph ONPREM["Simulated on-prem: Mac + Docker"]
     direction TB

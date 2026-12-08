@@ -2,9 +2,9 @@
 
 ## Summary
 
-We will take Julian's **intake agent** from the Week 8 underwriting pipeline (`uw run <file> --step intake`: `RawApplication` in, `ApplicantProfile` out) and run it behind three LLM backends:
+We will take the **intake agent** from Julian's own Week 8 underwriting pipeline (the local project at `~/Desktop/FDE Course/Week 8/Assignment/Multi-Agent-Underwriting-Pipeline`, vendored into this repo in M0) (`uw run <file> --step intake`: `RawApplication` in, `ApplicantProfile` out) and run it behind three LLM backends:
 
-1. **External API:** `AnthropicLLM` (existing), Claude Opus 5.5.
+1. **External API:** `AnthropicLLM` (existing), switched from the Week 8 default (Opus 5.5) to **Claude Sonnet 5.5**. Intake is field extraction, so Opus is more model than it needs; Sonnet costs half as much and is a fairer comparison against a 3B local model. Bedrock uses the same Sonnet 5.5 model.
 2. **Private cloud:** a new `BedrockLLM`, running on ECS/Fargate in a private subnet. It reaches Bedrock through VPC endpoints, with no NAT gateway on that path.
 3. **On-prem:** a new `OllamaLLM` calling `llama3.2:3b`. It runs in a container on an internal Docker network with no internet route.
 
@@ -16,11 +16,11 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 **Main risks:** newer Claude models on Bedrock may need an inference profile, which changes the IAM resource ARNs; NAT gateways and interface endpoints cost money even when idle.
 
-**Estimated cost:** under **$5 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is under $1 (estimate).
+**Estimated cost:** about **$3.45 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is under $1 (estimate).
 
 **First milestone:** M0. Bring the intake agent into this repo, run it locally on the chosen test input, and record the Claude baseline output.
 
-**Team:** Julian and Niraj. Who takes which milestones is still to be decided (D9).
+**Team:** Julian owns the **on-prem half** (Ollama adapter, air-gap proof, eval harness, CI; screenshots 5 and 6). Niraj owns the **AWS half** (Dockerfile, Terraform for IAM/VPC/SG/endpoints/ECR, Bedrock adapter, ECR push, Fargate runs; screenshots 1 to 4). They build the shared foundation together first. See §13.
 
 ## Architecture diagram
 
@@ -66,10 +66,10 @@ flowchart LR
     end
     CW[("CloudWatch Logs<br/>/week9/intake, 7-day retention<br/>JSON logs + spans, redacted")]
     SM[("Secrets Manager<br/>ANTHROPIC_API_KEY")]
-    BR["Amazon Bedrock<br/>Claude (same model as API)"]
+    BR["Amazon Bedrock<br/>Claude Sonnet 5.5 (same model as API)"]
   end
 
-  ANT["Anthropic API<br/>Claude Opus 5.5"]:::ext
+  ANT["Anthropic API<br/>Claude Sonnet 5.5"]:::ext
 
   subgraph ONPREM["Simulated on-prem: Mac + Docker"]
     direction TB
@@ -178,7 +178,7 @@ Note: `--network none` would cut the agent off from Ollama as well. An `--intern
 |---|---|---|
 | `data/applications/app_001_low_risk.json`, `app_002_high_risk.json`, `app_003_borderline.json` (Week 8) | Julian | Frozen for this lab. Copied in with a SHA-256 recorded |
 | `docs/test_input.json` | This repo | Set once in M0, then frozen |
-| `eval/expected/*.json` (hand-labelled `ApplicantProfile` per app) | Julian | Written in M0, **before** any backend is tuned or compared |
+| `eval/expected/*.json` (hand-labelled `ApplicantProfile` per app) | Julian and Niraj | Written in M0, **before** any backend is tuned or compared |
 
 All three apps are synthetic. No real applicant data is used. National IDs in them are still treated as PII, so we practise the handling we would need with real data.
 
@@ -196,8 +196,8 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 |---|---|---|
 | Fargate x86 | $0.000011244 per vCPU-second, $0.000001235 per GB-second | [AWS Fargate pricing](https://aws.amazon.com/fargate/pricing/), verified |
 | Fargate ARM | $0.0000089944 per vCPU-second, $0.0000009889 per GB-second | Same, verified |
-| Claude Opus 5.5 (Anthropic API) | $4 / M input tokens, $20 / M output tokens | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), verified |
-| Claude on Bedrock | Assumed equal to Anthropic API pricing | **Unverified.** The Bedrock page did not show the rate. Confirm in the console before M6 |
+| Claude Sonnet 5.5 (Anthropic API) | $2 / M input tokens, $10 / M output tokens | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), verified |
+| Claude on Bedrock | Assumed equal to Anthropic API pricing | **Unverified.** The Bedrock page did not show the rate. Confirm in the console before M6 (Niraj) |
 | Interface VPC endpoint | ~$0.01 per endpoint per AZ per hour, $0.01/GB | Per-GB verified ([PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/)). Hourly rate **unverified** |
 | S3 gateway endpoint | Free | [VPC pricing](https://aws.amazon.com/vpc/pricing/), verified |
 | NAT gateway | ~$0.045/hour + $0.045/GB | Verified for us-east-2 only. us-east-1 **unverified** |
@@ -209,7 +209,7 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 
 Assumes about 2,000 input tokens and 800 output tokens per run. M0 replaces this with measured token counts from Week 8's observability.
 
-- **Tokens (Opus 5.5):** 2,000 × $4/M + 800 × $20/M = $0.008 + $0.016 = **$0.024 per run**
+- **Tokens (Sonnet 5.5):** 2,000 × $2/M + 800 × $10/M = $0.004 + $0.008 = **$0.012 per run** (Opus 5.5 would be $0.024)
 - **Fargate (0.25 vCPU, 0.5 GB, billed at the 1-minute minimum):** 0.25 × 60 × $0.000011244 + 0.5 × 60 × $0.000001235 = $0.00017 + $0.00004 = **~$0.0002 per run**
 - **Ollama:** **$0** marginal, but slower (latency is measured in the eval).
 
@@ -226,15 +226,15 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 
 | Item | Arithmetic | Estimate |
 |---|---|---|
-| Eval, paid backends | 3 apps × 3 repeats × 2 paid backends = 18 runs × $0.024 | $0.43 |
-| Dev and debug runs | ~40 runs × $0.024 | $0.96 |
+| Eval, paid backends | 3 apps × 3 repeats × 2 paid backends = 18 runs × $0.012 | $0.22 |
+| Dev and debug runs | ~40 runs × $0.012 | $0.48 |
 | Endpoints | ~2 days up × $1.20 | $2.40 |
 | NAT | ~3 hours × $0.05 | $0.15 |
 | Fargate, ECR, logs, secret | | < $0.20 |
-| **Total** | | **~$4.15** |
+| **Total** | | **~$3.45** |
 
 ### Measurement, controls and reporting
-- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M3 and M6 add price entries for the Ollama model ($0) and the Bedrock model ID. This keeps the "fail loudly" behaviour.
+- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M1 adds the Sonnet 5.5 entry, M3 adds the Ollama model ($0), and M6 adds the Bedrock model ID. This keeps the "fail loudly" behaviour.
 - **Tagging:** all Terraform resources carry `project=week9-agent-deploy`, `owner=<name>`, `env=lab`, so Cost Explorer can filter on them.
 - **Controls:** an AWS Budget of **$10/month** with email alerts at 50% and 100% (amount to be confirmed, §14). An Anthropic Console spend limit on the key. The eval harness refuses to start if its projected cost is over a `--max-cost-usd` flag (default $1).
 - **CI cost:** CI never calls a paid model. Slow tests (`-m slow`) run only locally.
@@ -269,7 +269,7 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 | Latency p50 / p95 per backend | Service | `llm_call` spans | None. Reported |
 | Retries per run | Service | `attempt` field | None. Reported |
 | Field accuracy per backend | Quality | Eval harness | None. Reported |
-| Cost per run and lab total | Cost | `cost_usd` in logs | AWS Budget at $5 and $10, emailed to Julian |
+| Cost per run and lab total | Cost | `cost_usd` in logs | AWS Budget at $5 and $10, emailed to Niraj (AWS account owner) and Julian |
 | PII matches in logs | Security | Logs Insights query | Manual check after each AWS run. Any match blocks the PDF until fixed |
 
 No paging or on-call: there is no live service.
@@ -299,7 +299,7 @@ The per-milestone test-first backlogs are in §13.
 
 **Evaluation design**
 - **Fixed set:** the 3 Week 8 apps. Expected profiles are hand-labelled in M0, before any backend is compared. Reason: labelling after seeing outputs biases the labels toward whichever model we saw first.
-- **Baseline:** `AnthropicLLM` run locally (outside any container) in M0.
+- **Baseline:** `AnthropicLLM` with Sonnet 5.5, run locally (outside any container) in M0.
 - **Scoring:** per-field exact match for categorical and numeric fields; normalised match for strings. The score also checks what must **not** appear: invented fields, a national ID copied into the profile when not expected, or values not present in the input (hallucination check).
 - **One variable at a time:** the Bedrock comparison uses the same model family and prompt as the API baseline, so only the hosting path changes. The Ollama comparison changes the model, and we report it as such.
 - **Not covered:** 3 synthetic apps cannot show statistical significance. Results show the size of the gap, not a rigorous ranking. Adversarial inputs and very long applications are not tested.
@@ -326,7 +326,7 @@ The per-milestone test-first backlogs are in §13.
 
 ## 10. Delivery process
 
-- **Branches:** short-lived, one purpose each (`feat/ollama-adapter`, `infra/vpc`), merged by PR into a protected `main`. Julian and Niraj review each other's PRs.
+- **Branches:** short-lived, one purpose each (`feat/ollama-adapter`, `infra/vpc`), merged by PR into a protected `main`. Each person's PRs are reviewed by the other, so both understand both halves for the write-up.
 - **CI (scope item 6), ordered fast to slow:** `ruff`, then `mypy`, then `pytest -m "not slow"`, then `terraform fmt/validate`, then `pip-audit`, then `docker build`, then the image check (no `.env`, runs as non-root, `uw --help` exits 0). No AWS credentials in CI.
 - **Environments:** `local` (native Python), `airgap` (Docker internal network), `aws-lab` (Terraform workspace). No staging or production.
 - **Release to AWS:** local `docker buildx build --platform linux/amd64` (or arm64, §14), tag with the git SHA, push to ECR, `terraform apply` with the new image digest, then `aws ecs run-task`. Terminal output is captured for deliverable item 2.
@@ -335,7 +335,7 @@ The per-milestone test-first backlogs are in §13.
 
 ## 11. Operations
 
-**Owner:** Julian (AWS account and Mac). Niraj's milestones are to be decided (D9).
+**Owners:** Niraj owns the AWS account, the Terraform state, the budget and teardown. Julian owns the Mac on-prem environment, CI and the eval results.
 
 **Runbook**
 
@@ -356,6 +356,8 @@ The per-milestone test-first backlogs are in §13.
 |---|---|---|---|
 | Bedrock Claude model needs a cross-region inference profile | High | Medium: IAM must list the profile ARN and model ARNs in each region of the profile; endpoint policy changes | Check in M6 before writing the policy. Document why the extra ARNs are still least privilege |
 | Bedrock model access not approved in time | Low | Medium | Request access in M0, not M6 |
+| Julian's air-gap proof (M4) and CI image step wait on Niraj's Dockerfile (M5) | Medium | Medium | Niraj does the Dockerfile first in M5, right after the shared foundation |
+| Bedrock leg of the eval needs AWS access Julian doesn't hold | Medium | Low | The harness is backend-agnostic; Niraj runs the Bedrock leg and commits the results file |
 | Infrastructure left running | Medium | Low–Medium (~$1.20/day per group) | Teardown step in each milestone's done-definition; Budget alert |
 | `llama3.2:3b` gives poor or invalid JSON | High | Medium | Use Ollama's JSON/structured-output mode; count retries; report the quality gap honestly rather than tune around it |
 | Ollama in Docker on macOS is slow (CPU only) | High | Low | Accept and document; it strengthens the vLLM-for-production argument |
@@ -366,48 +368,61 @@ The per-milestone test-first backlogs are in §13.
 - Intake runs alone with `uw run <file> --step intake` and needs no other agent's output.
 - The `LLMClient` port is the only place the LLM is called. No direct SDK calls elsewhere in intake. Checked in M0.
 - `RawApplication` JSON format is as in the three Week 8 app files.
-- AWS region is us-east-1, and Julian has an account with permission to create IAM roles and VPCs.
-- Docker Desktop is installed on Julian's Mac.
+- AWS region is us-east-1, and Niraj has an AWS account with permission to create IAM roles and VPCs.
+- Docker Desktop is installed on Julian's Mac (on-prem) and on Niraj's machine (image build and push).
 - Week 8 code is brought into this repo as a vendored copy (§14).
 
 ## 13. Milestones
 
-Rubric-critical milestones are marked **(R)**. If time runs short, cut from the bottom of the "extra" column first: eval depth, then CI, then IaC (fall back to documented CLI commands).
+Rubric-critical milestones are marked **(R)**. After the shared foundation (M0 to M2), the two tracks run in parallel. If time runs short, cut extras in this order: eval depth, then CI, then IaC (fall back to documented CLI commands).
 
-| # | Milestone | Scope item | Deliverable screenshots |
-|---|---|---|---|
-| M0 | Intake runs locally from this repo; baseline output; expected profiles labelled; test input frozen | Base (R) | |
-| M1 | Container image + CI | Base (R), extra 6 | |
-| M2 | PII redaction filter | Extra 5 | |
-| M3 | `OllamaLLM` adapter; native on-prem run | Base (R) | 5, 6 |
-| M4 | Air-gap proof on internal Docker network | Extra 3 | 5 (extended), 7 |
-| M5 | Terraform: IAM first (`terraform apply -target=module.iam`, confirm and screenshot the roles), then VPC, SG, endpoints, ECR, task definitions; anthropic-variant run on Fargate | Base (R), extra 4 | 1, 2, 3, 4 |
-| M6 | `BedrockLLM` adapter; bedrock-variant run with no NAT | Extra 1 | 1, 3 (updated) |
-| M7 | Eval harness across all backends | Extra 2 | 8 |
-| M8 | Deployment doc, comparison, PDF; teardown | Base (R) | 7, 8 |
+| # | Owner | Milestone | Scope item | Screenshots | Depends on |
+|---|---|---|---|---|---|
+| M0 | Julian + Niraj | Vendor `underwriting` from Julian's local Week 8 project; intake runs locally on the test input; Sonnet 5.5 baseline; expected profiles labelled; test input frozen; request Bedrock model access | Base (R) | | |
+| M1 | Julian + Niraj | Swap layer: `UW_LLM_BACKEND` selection in `build_llm`, model ID from config (Sonnet 5.5 default), pricing entry for Sonnet 5.5 | Base (R) | | M0 |
+| M2 | Julian + Niraj | PII redaction log filter | Extra 5 | | M0 |
+| M3 | Julian | `OllamaLLM` adapter; native on-prem run; GitHub Actions CI (lint, types, fast tests) | Base (R), extra 6 | 5, 6 | M1 |
+| M4 | Julian | Air-gap proof on internal Docker network; CI image-build step | Extra 3, extra 6 | 5 (extended), 6 | M3, Dockerfile from M5 |
+| M5 | Niraj | Dockerfile and image checks first; then Terraform IAM (`terraform apply -target=module.iam`, confirm and screenshot); then VPC, SG, endpoints, ECR, task definitions; ECR push; anthropic-variant run on Fargate | Base (R), extra 4 | 1, 2, 3, 4 | M1, M2 |
+| M6 | Niraj | `BedrockLLM` adapter; bedrock-variant run with no NAT; Bedrock leg of the eval | Extra 1 | 1, 3 (updated) | M5 |
+| M7 | Julian | Eval harness across all three apps and backends; results table; comparison draft | Extra 2 | 8 | M3, M6 (Bedrock results) |
+| M8 | Julian + Niraj | `DEPLOYMENT.md` (each writes their own half), recommendation written together, PDF assembled; `terraform destroy` (Niraj) | Base (R) | 7, 8 | M4, M6, M7 |
 
 PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredacted log is ever shipped. IAM is applied and checked before any compute exists, as the lab's suggested approach asks.
+
+### Write-up ownership
+
+| `DEPLOYMENT.md` section | Owner |
+|---|---|
+| A. IAM | Niraj |
+| B. Networking | Niraj |
+| C. Architecture changes, AWS side | Niraj |
+| C. Architecture changes, on-prem side | Julian |
+| D. Air-gap considerations, why clients need on-prem | Julian |
+| E. Comparison (cost, complexity, quality) | Julian drafts from the eval |
+| E. Recommendation per client type | Julian and Niraj together |
 
 ### Definition of done (every milestone)
 - Tests for the milestone's behaviours were written first, seen failing for the right reason, then passing.
 - Tests meet the `aaa-unit-testing` review checklist.
 - Cost and trace data for any run in the milestone are visible in logs.
+- PR reviewed by the other person.
 - README and this plan are updated; any AWS resources not needed for the next milestone are destroyed.
 
 ### Test-first backlogs
 
-**M0**
+**M0 (shared)**
 - `run_intake_with_fake_llm_returns_valid_profile` (happy path through the port)
 - `run_intake_with_missing_required_field_raises_validation_error`
 - `test_input_file_sha256_matches_recorded_value` (frozen input)
 
-**M1**
-- `image_build_excludes_env_file` (CI check)
-- `image_default_user_is_not_root`
+**M1 (shared)**
 - `build_llm_with_unknown_backend_raises_value_error`
 - `build_llm_with_backend_env_unset_defaults_to_anthropic`
+- `build_llm_with_model_env_unset_uses_sonnet_5_5`
+- `pricing_for_sonnet_5_5_returns_configured_price`
 
-**M2**
+**M2 (shared)**
 - `redact_with_national_id_field_replaces_value`
 - `redact_with_national_id_in_free_text_masks_pattern`
 - `redact_with_no_pii_returns_line_unchanged`
@@ -415,21 +430,24 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `filter_when_redaction_raises_drops_line`
 - `redact_with_empty_message_returns_empty`
 
-**M3**
+**M3 (Julian)**
 - `ollama_complete_maps_request_to_chat_payload`
 - `ollama_complete_parses_response_into_llm_response`
 - `ollama_complete_with_connection_refused_raises_llm_unavailable`
 - `ollama_complete_with_non_json_body_raises_parse_error`
 - `ollama_complete_records_token_counts_from_eval_count_fields`
 - `pricing_for_ollama_model_returns_zero_cost`
+- `build_llm_with_backend_ollama_returns_ollama_llm`
 - `test_real_ollama_complete_returns_text` (slow)
 
-**M4**
+**M4 (Julian)**
 - `airgap_probe_external_https_fails` (scripted check run inside the container)
 - `airgap_probe_ollama_tags_succeeds`
 - `airgap_probe_pip_install_fails`
 
-**M5**
+**M5 (Niraj)**
+- `image_build_excludes_env_file` (CI check)
+- `image_default_user_is_not_root`
 - `execution_policy_actions_equal_expected_set`
 - `execution_policy_resources_contain_no_wildcard_except_get_authorization_token`
 - `task_role_anthropic_variant_has_no_statements`
@@ -437,37 +455,38 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `all_resources_have_project_tag`
 - (infra) `terraform validate` passes
 
-**M6**
+**M6 (Niraj)**
 - `bedrock_complete_maps_request_to_converse_payload`
 - `bedrock_complete_parses_converse_response`
 - `bedrock_complete_with_throttling_error_retries_then_raises`
 - `bedrock_complete_with_access_denied_raises_without_retry`
 - `task_role_bedrock_variant_allows_only_invoke_model_on_one_arn`
 - `pricing_for_bedrock_model_id_returns_configured_price`
+- `build_llm_with_backend_bedrock_returns_bedrock_llm`
 - `test_real_bedrock_complete_returns_text` (slow)
 
-**M7**
+**M7 (Julian)**
 - `score_with_identical_profiles_returns_full_accuracy`
 - `score_with_one_wrong_field_returns_fraction`
 - `score_with_hallucinated_extra_field_counts_as_error`
 - `score_with_empty_expected_raises_value_error`
 - `eval_with_projected_cost_over_limit_refuses_to_start`
 - `eval_results_row_contains_input_sha256`
+- `eval_merge_with_external_results_file_includes_bedrock_rows`
 
 ## 14. Open decisions
 
-Only Julian and Niraj can make these. A recommendation is given for each.
+Only Julian and Niraj can make these. A recommendation is given for each. Decided so far: Julian's local Week 8 code, intake agent only, Sonnet 5.5 for both cloud backends, Julian on-prem / Niraj AWS.
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D2 | How Week 8 code gets into this repo | Vendor a copy / git submodule / pip install from git | **Vendor a copy** of the `underwriting` package. Docker build and the air-gap demo then need no network fetch, which is the point of the air-gap section |
-| D3 | IaC tool | Terraform / CloudFormation | **Terraform**, if either of you has used it: `plan` output makes good screenshots and `destroy` is reliable. CloudFormation if you prefer to stay AWS-only with no extra install |
+| D2 | How Week 8 code gets into this repo | Vendor a copy / git submodule / pip install from git | **Vendor a copy** of the `underwriting` package from Julian's local Week 8 project (never its `.env`). Docker build and the air-gap demo then need no network fetch, which is the point of the air-gap section |
+| D3 | IaC tool (Niraj) | Terraform / CloudFormation | **Terraform**, if Niraj has used it: `plan` output makes good screenshots and `destroy` is reliable. CloudFormation if you prefer to stay AWS-only with no extra install |
 | D4 | Keep the Anthropic-API variant on AWS? | Keep both variants / Bedrock only on AWS | **Keep both**: it needs a temporary NAT (~$0.15) but gives the three-way comparison you asked for, and shows the secret-injection pattern |
-| D5 | Bedrock model | Same model as API baseline (Opus 5.5) / cheaper Haiku 5.5 | **Same model**, so the AWS comparison changes one variable only |
 | D6 | Test input for the PDF | app_001 / app_002 / app_003 | **app_003_borderline**: a borderline case is where model quality differences show most |
-| D7 | CPU architecture | amd64 / arm64 (Graviton, ~20% cheaper) | **arm64**: matches Julian's Mac so no cross-build emulation, and is cheaper. Cost difference is cents either way |
-| D8 | Budget cap | $5 / $10 / other | **$10** with alerts at $5 and $10 |
-| D9 | Work split and deadline | Julian / Niraj, TBD | Needed to order the milestones in time. Suggestion: one person takes AWS (M5, M6), the other takes on-prem and eval (M3, M4, M7). M0, M1, M2 and M8 shared |
+| D7 | CPU architecture | amd64 / arm64 (Graviton, ~20% cheaper) | **arm64**: matches Apple Silicon Macs so no cross-build emulation (check Niraj's machine), and is cheaper. Cost difference is cents either way |
+| D8 | Budget cap (Niraj's AWS account) | $5 / $10 / other | **$10** with alerts at $5 and $10 |
+| D9 | Deadline | | Needed to date the milestones |
 
 ---
 
@@ -491,16 +510,16 @@ Audit of this plan against each rubric line. "Covered" means the plan names the 
 
 ## Screenshot capture plan
 
-| # | Screenshot | What to capture | Milestone |
-|---|---|---|---|
-| 1 | IAM role and policy | IAM console: execution role and both task roles, with policy JSON expanded and trust policy | M5 (after `-target=module.iam`), updated in M6 |
-| 2 | Build, push, deploy | One terminal: `docker buildx build`, `docker push` (digest shown), `terraform apply` summary, `aws ecs run-task`, `aws ecs describe-tasks` with role ARNs and `lastStatus` | M5 |
-| 3 | AWS run output | CloudWatch log stream for the task: `input_sha256`, the `ApplicantProfile`, `run_complete` exit 0, cost line; one run per AWS variant | M5, M6 |
-| 4 | Networking config | VPC console: private subnet and its route table (local + S3 gateway only); task SG (no inbound, 443 out); endpoint list; NAT shown as temporary for the anthropic variant | M5 |
-| 5 | Ollama setup and modified code | `ollama --version`, `ollama list` showing `llama3.2:3b`; `docker network inspect uw-airgap` showing `Internal: true`; the `OllamaLLM` adapter and the `build_llm` change | M3, M4 |
-| 6 | On-prem run output | Terminal: same `input_sha256`, the `ApplicantProfile`, air-gap probe output (external fails, Ollama OK) | M4 |
-| 7 | Deployment doc | `docs/DEPLOYMENT.md` exported, following the outline below | M8 |
-| 8 | Comparison and recommendation | Eval table (accuracy, retries, p50/p95 latency, cost per run) plus the recommendation text | M7, M8 |
+| # | Screenshot | What to capture | Milestone | Owner |
+|---|---|---|---|---|
+| 1 | IAM role and policy | IAM console: execution role and both task roles, with policy JSON expanded and trust policy | M5 (after `-target=module.iam`), updated in M6 | Niraj |
+| 2 | Build, push, deploy | One terminal: `docker buildx build`, `docker push` (digest shown), `terraform apply` summary, `aws ecs run-task`, `aws ecs describe-tasks` with role ARNs and `lastStatus` | M5 | Niraj |
+| 3 | AWS run output | CloudWatch log stream for the task: `input_sha256`, the `ApplicantProfile`, `run_complete` exit 0, cost line; one run per AWS variant | M5, M6 | Niraj |
+| 4 | Networking config | VPC console: private subnet and its route table (local + S3 gateway only); task SG (no inbound, 443 out); endpoint list; NAT shown as temporary for the anthropic variant | M5 | Niraj |
+| 5 | Ollama setup and modified code | `ollama --version`, `ollama list` showing `llama3.2:3b`; `docker network inspect uw-airgap` showing `Internal: true`; the `OllamaLLM` adapter and the `build_llm` change | M3, M4 | Julian |
+| 6 | On-prem run output | Terminal: same `input_sha256`, the `ApplicantProfile`, air-gap probe output (external fails, Ollama OK) | M4 | Julian |
+| 7 | Deployment doc | `docs/DEPLOYMENT.md` exported, following the outline below | M8 | Both |
+| 8 | Comparison and recommendation | Eval table (accuracy, retries, p50/p95 latency, cost per run) plus the recommendation text | M7, M8 | Julian drafts, both sign off |
 
 Before export, check every screenshot for keys, account IDs you would rather mask, and any unredacted PII.
 
