@@ -35,6 +35,8 @@ packages = ["src/underwriting"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
+# Vendored skills are copied verbatim; their markdown code samples are not project code.
+extend-exclude = [".claude"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT"]

@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+Shared instructions for Claude Code. Julian and Niraj both work from this file, so keep it
+short and change it by PR like any other code.
+
+## Project
+
+Week 9 lab: deploy the **intake agent** from the Week 8 underwriting pipeline three ways
+behind one `LLMClient` port: Anthropic API and Bedrock on AWS (ECR + ECS/Fargate), and
+Ollama on a simulated air-gapped on-prem network. Source of truth: `docs/PLAN.md`.
+
+- **Julian** owns on-prem: `OllamaLLM`, `onprem/`, air-gap proof, eval harness, CI.
+- **Niraj** owns AWS: Dockerfile, `infra/terraform/`, `BedrockLLM`, ECR push, Fargate runs.
+- Shared foundation (M0 to M2) first, then the halves run in parallel. Tickets: Linear WEE-5 to WEE-15.
+
+## Skills (in `.claude/skills/`, loaded automatically in this repo)
+
+Use them on every task. Do not substitute personal variants.
+
+| Skill | Use for |
+|---|---|
+| `production-code-standards` | Planning, writing and reviewing any code: pure core, thin edges, injected deps, one adapter per vendor, prompts module, typed and named code |
+| `aaa-unit-testing` | Every test: TDD loop, one assert per test, `test_<unit>_<condition>_<expected>`, fakes over mocks, `slow`/`eval` markers, strict xfail |
+| `fde-engineering-patterns` | Choosing patterns (resilience, config, observability, security). Pick the smallest set that addresses the forces |
+
+## Commands
+
+```bash
+make setup        # once per clone: .venv, pinned tools, git hook, .env from .env.example
+make check        # before every commit: ruff format check, ruff, mypy --strict, fast tests, pip-audit
+make test         # fast tests only (default markers: not slow and not eval)
+make test-slow    # real Ollama / Bedrock / Docker, local only
+make tf-check     # terraform fmt + validate
+```
+
+## Rules
+
+**Workflow**
+- Test first. Write one failing AAA test, see it fail for the right reason, then write the least code to pass. Commit the test with or before the code.
+- Never commit on `main`. One short-lived branch per ticket (`feat/ollama-adapter`, `infra/vpc`), merged by PR reviewed by the other person.
+- Run `make check` before saying work is done. Report failures as they are; never skip or delete a test to get green (use `xfail(strict=True, reason=...)` for known bugs).
+- Do the ticket in front of you. Don't implement other milestones' work or the other person's half.
+
+**Code**
+- Layout: `src/underwriting/` (vendored Week 8 package), new adapters in `src/underwriting/adapters/`, prompts in `src/underwriting/prompts/`. Dependencies go in `pyproject.toml` with exact pins; there is no `requirements.txt`.
+- The core (`domain`, `agents`, `pipeline`) never imports `adapters`, `cli`, `anthropic`, `boto3` or `botocore`. `tests/test_style_guard.py` enforces this and the AAA rules.
+- Backend is chosen only in `cli.build_llm` via `UW_LLM_BACKEND=anthropic|bedrock|ollama`.
+- Every LLM call logs `model_id`, tokens, `cost_usd`, `backend`, `run_id`. Unpriced models must fail loudly.
+
+**Security and cost**
+- Never read, print or commit `.env`, keys, or AWS account IDs. Secrets come from `.env` locally and Secrets Manager on AWS.
+- No national IDs or other PII in logs; the redaction filter (M2) must cover every handler.
+- IAM: no `*` in Action or Resource except `ecr:GetAuthorizationToken`; every permission gets a justification row in `docs/DEPLOYMENT.md`.
+- Tests and CI never call a paid model or hold cloud credentials. Paid tests are marked `eval`.
+- Never run `terraform apply`, `terraform destroy`, `aws ... run-task` or `docker push` without the owner's explicit go-ahead. Remind the owner to destroy idle infrastructure (endpoints cost about $1.20 a day).
+
+**Docs**
+- Update `README.md` and `docs/PLAN.md` when behaviour or setup changes.
+- Failures that cost more than 30 minutes go in `docs/INCIDENTS.md`.

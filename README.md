@@ -25,6 +25,7 @@ onprem/             air-gap network, staging and probe scripts (Julian)
 eval/               expected profiles and results
 data/applications/  synthetic Week 8 apps (M0)
 docs/               plan, architecture diagram, deployment doc, incidents
+.claude/skills/     shared Claude Code skills
 ```
 
 ## Tests
@@ -39,11 +40,15 @@ Test-first, Arrange-Act-Assert, one assert per test (PLAN.md §8).
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every PR to `main` and every push to `main`, with no cloud credentials:
+`.github/workflows/ci.yml` runs on every push and every PR to `main`, with no cloud credentials:
 
 1. **quality** on Python 3.12 and 3.14: ruff format check, ruff lint, mypy --strict, fast tests, pip-audit
 2. **terraform**: fmt and validate, once `infra/terraform` has `.tf` files
 3. **image**: Docker build, once a `Dockerfile` exists
+
+## Claude Code
+
+[CLAUDE.md](CLAUDE.md) holds the shared instructions, and `.claude/skills/` holds the shared skills (`production-code-standards`, `aaa-unit-testing`, `fde-engineering-patterns`). Claude Code loads both automatically in this repo, so both of us get the same behaviour.
 
 ## Docs
 
