@@ -253,12 +253,14 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 - **Correlation:** every line carries `run_id` and `trace_id`.
 - **Per stage:** `input_loaded` (file, sha256, field count), `validation_ok|failed`, `llm_request` (backend, model, prompt_version), `llm_response` (tokens, latency_ms, cost_usd, attempt), `output_validated`, `run_complete` (status, total_ms).
 - **Never logged:** API keys or secrets; national IDs; full prompt or response bodies at INFO. Prompt and response bodies may appear only at DEBUG, only locally, and only after redaction.
-- **PII redaction (scope item 5):** a logging filter applied to the root logger, so it covers every handler:
+- **PII redaction (scope item 5, built in M2):** `observability/redaction.py`. The CLI installs one stdout handler on the root logger and attaches the redaction filter to every root handler. It goes on the handlers, not the root logger itself, because Python runs a logger's filters only for records logged on that logger; records from `anthropic` or `httpx` loggers propagate to root's handlers and would skip a filter on root.
   1. Field-based: these keys are replaced with `"[REDACTED]"` before serialisation, wherever they appear (Julian decided 2026-12-08, M0):
      - `RawApplication`: `submitted_text` (it holds the name, date of birth and street address), and the `form_fields` keys `national_id` and `email`.
      - `ApplicantProfile`: `full_name`, `date_of_birth`, `national_id` and `property_postcode`.
   2. Pattern-based: regexes for formats found in the test data catch values in free text: SSN-style national IDs (`\b\d{3}-\d{2}-\d{4}\b`) and email addresses.
   3. Fail closed: if the filter raises, the line is dropped and a counter goes up. The raw line is never emitted.
+  4. Printed output too (Julian decided 2026-12-08, M2): on Fargate all of stdout reaches CloudWatch, so `uw run` prints the profile through the same redaction. Listed fields show `[REDACTED]` (this replaces the earlier last-four ID mask), and error lines are pattern-masked.
+  5. Each rule has a mutation in `mutations.toml`.
   
   Reason: field-based redaction is precise but misses PII inside free text. Patterns catch those, but cannot know every format. Using both covers more than either one alone.
 - **Search:** CloudWatch Logs Insights on AWS. `jq` locally.
