@@ -13,8 +13,18 @@ def test_call_cost_usd_haiku_matches_published_rates() -> None:
     assert call_cost_usd("claude-haiku-5-5", 800, 300) == pytest.approx(0.00023)
 
 
+def test_pricing_for_gpt_6_2_sol_returns_configured_price() -> None:
+    # The Week 9 default model (PLAN.md D15). 712 x $2/1M + 214 x $10/1M = 0.001424 + 0.00214
+    assert call_cost_usd("gpt-6.2-sol", 712, 214) == pytest.approx(0.003564)
+
+
+def test_call_cost_usd_dated_gpt_6_2_sol_id_uses_base_price() -> None:
+    # The API echoes a dated snapshot id; an unpriced id would fail the run.
+    assert call_cost_usd("gpt-6.2-sol-2026-11-20", 712, 214) == pytest.approx(0.003564)
+
+
 def test_call_cost_usd_sonnet_matches_published_rates() -> None:
-    # The Week 9 default model (PLAN.md). 712 x $2/1M + 214 x $10/1M = 0.001424 + 0.00214
+    # Kept for the M0 baseline record. 712 x $2/1M + 214 x $10/1M = 0.001424 + 0.00214
     assert call_cost_usd("claude-sonnet-5-5", 712, 214) == pytest.approx(0.003564)
 
 

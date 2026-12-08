@@ -1,7 +1,7 @@
 """`make test-slow` reaches real local services but never a paid model (CLAUDE.md, Security).
 
 Paid tests carry both `slow` and `eval` (aaa-unit-testing §5), so a plain `-m slow` would select
-them and spend money whenever ANTHROPIC_API_KEY is set. These tests evaluate the Makefile's own
+them and spend money whenever OPENAI_API_KEY is set. These tests evaluate the Makefile's own
 marker expression the way pytest does, so they check what the target selects, not how it is spelled.
 """
 

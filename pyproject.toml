@@ -13,7 +13,6 @@ requires-python = ">=3.12"
 # arrives in M6 (Bedrock).
 dependencies = [
     # The adapter tests list every SDK error class, so an upgrade is a reviewed change.
-    "anthropic==2.16.0",
     "openai==3.66.0",
     "pydantic==2.14.4",
     "python-dotenv==1.2.4",
@@ -26,8 +25,8 @@ uw = "underwriting.cli:main"
 [project.optional-dependencies]
 # Exact pins so `make setup` gives Julian, Niraj and CI the same toolchain.
 dev = [
-    # Adapter tests build an anthropic client on an httpx2.MockTransport, so the SDK's own
-    # code runs with no socket (test-isolation rule 10). Same version anthropic resolves to.
+    # Adapter tests build an openai client on an httpx2.MockTransport, so the SDK's own
+    # code runs with no socket (test-isolation rule 10). Same version openai resolves to.
     "httpx2==2.18.0",
     "mypy==2.4.1",
     "pip-audit==2.10.1",
@@ -54,7 +53,7 @@ extend-exclude = [".claude"]
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT", "PGH"]
 
 [tool.ruff.lint.per-file-ignores]
-# Test fakes stand in for vendor SDK objects (anthropic client, messages, error classes) whose
+# Test fakes stand in for vendor SDK objects (openai client, responses, error classes) whose
 # shapes are typed Any at that boundary; carried over from Week 8 with the adapter tests.
 "tests/**" = ["ANN401"]
 

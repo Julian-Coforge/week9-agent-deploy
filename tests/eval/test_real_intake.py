@@ -22,7 +22,7 @@ load_dotenv()  # so the skip condition below sees a key kept in .env
 pytestmark = [
     pytest.mark.slow,
     pytest.mark.eval,
-    pytest.mark.skipif(not os.environ.get("ANTHROPIC_API_KEY"), reason="ANTHROPIC_API_KEY not set"),
+    pytest.mark.skipif(not os.environ.get("OPENAI_API_KEY"), reason="OPENAI_API_KEY not set"),
 ]
 
 

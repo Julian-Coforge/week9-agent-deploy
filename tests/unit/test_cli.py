@@ -143,15 +143,15 @@ def _backends(**builders: RecordingBuilder) -> dict[str, LLMBuilder]:
 
 def test_build_llm_with_unknown_backend_raises_value_error() -> None:
     with pytest.raises(ValueError, match="UW_LLM_BACKEND"):
-        build_llm({"UW_LLM_BACKEND": "gemini"}, backends=_backends(anthropic=RecordingBuilder()))
+        build_llm({"UW_LLM_BACKEND": "gemini"}, backends=_backends(openai=RecordingBuilder()))
 
 
-def test_build_llm_with_backend_env_unset_defaults_to_anthropic() -> None:
-    anthropic = RecordingBuilder()
+def test_build_llm_with_backend_env_unset_defaults_to_openai() -> None:
+    openai = RecordingBuilder()
 
-    llm = build_llm({}, backends=_backends(anthropic=anthropic, ollama=RecordingBuilder()))
+    llm = build_llm({}, backends=_backends(openai=openai, ollama=RecordingBuilder()))
 
-    assert llm is anthropic.llm
+    assert llm is openai.llm
 
 
 def test_build_llm_with_backend_env_set_uses_that_backend() -> None:
@@ -159,38 +159,38 @@ def test_build_llm_with_backend_env_set_uses_that_backend() -> None:
 
     llm = build_llm(
         {"UW_LLM_BACKEND": "ollama"},
-        backends=_backends(anthropic=RecordingBuilder(), ollama=ollama),
+        backends=_backends(openai=RecordingBuilder(), ollama=ollama),
     )
 
     assert llm is ollama.llm
 
 
-def test_build_llm_with_model_env_unset_uses_sonnet_5_5() -> None:
-    anthropic = RecordingBuilder()
+def test_build_llm_with_model_env_unset_uses_gpt_6_2_sol() -> None:
+    openai = RecordingBuilder()
 
-    build_llm({}, backends=_backends(anthropic=anthropic))
+    build_llm({}, backends=_backends(openai=openai))
 
-    assert anthropic.calls == [("claude-sonnet-5-5", 60.0)]
+    assert openai.calls == [("gpt-6.2-sol", 60.0)]
 
 
 def test_build_llm_with_model_env_set_passes_that_model() -> None:
-    anthropic = RecordingBuilder()
+    openai = RecordingBuilder()
 
-    build_llm({"UNDERWRITING_MODEL": "claude-haiku-5-5"}, backends=_backends(anthropic=anthropic))
+    build_llm({"UNDERWRITING_MODEL": "gpt-6.1-sol"}, backends=_backends(openai=openai))
 
-    assert anthropic.calls == [("claude-haiku-5-5", 60.0)]
+    assert openai.calls == [("gpt-6.1-sol", 60.0)]
 
 
 def test_build_llm_passes_request_timeout_to_backend() -> None:
-    anthropic = RecordingBuilder()
+    openai = RecordingBuilder()
 
-    build_llm({}, timeout_seconds=0.001, backends=_backends(anthropic=anthropic))
+    build_llm({}, timeout_seconds=0.001, backends=_backends(openai=openai))
 
-    assert anthropic.calls == [("claude-sonnet-5-5", 0.001)]
+    assert openai.calls == [("gpt-6.2-sol", 0.001)]
 
 
-def test_build_llm_default_backends_offer_only_anthropic_until_adapters_land() -> None:
-    with pytest.raises(ValueError, match=r"available: anthropic$"):
+def test_build_llm_default_backends_offer_only_openai_until_adapters_land() -> None:
+    with pytest.raises(ValueError, match=r"available: openai$"):
         build_llm({"UW_LLM_BACKEND": "gemini"})
 
 

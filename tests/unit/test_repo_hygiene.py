@@ -71,9 +71,9 @@ def test_dockerignore_excludes_secrets_and_local_state(pattern: str) -> None:
 
 
 # ---------- .env.example ----------
-def test_env_example_contains_no_anthropic_key_value() -> None:
+def test_env_example_contains_no_openai_key_value() -> None:
     lines = (REPO_ROOT / ".env.example").read_text().splitlines()
 
-    key_lines = [line for line in lines if line.startswith("ANTHROPIC_API_KEY=")]
+    key_lines = [line for line in lines if line.startswith("OPENAI_API_KEY=")]
 
-    assert key_lines == ["ANTHROPIC_API_KEY="]
+    assert key_lines == ["OPENAI_API_KEY="]

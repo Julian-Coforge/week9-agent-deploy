@@ -100,7 +100,7 @@ old = '"national_id": "***-**-6789"'
 new = '"national_id": "123-45-6789"'
 
 [[mutation]]
-name = "only the Anthropic adapter imports the Anthropic SDK"
+name = "only the OpenAI adapter imports the OpenAI SDK"
 file = "tests/test_style_guard.py"
 old = 'imported == module or imported.startswith(f"{module}.")'
 new = 'False'
@@ -112,16 +112,16 @@ old = 'if backend not in backends:'
 new = 'if False:'
 
 [[mutation]]
-name = "the backend defaults to the Anthropic API"
+name = "the backend defaults to the OpenAI API"
 file = "src/underwriting/cli.py"
-old = 'DEFAULT_BACKEND = "anthropic"'
+old = 'DEFAULT_BACKEND = "openai"'
 new = 'DEFAULT_BACKEND = "ollama"'
 
 [[mutation]]
-name = "the model defaults to Sonnet 5.5"
+name = "the model defaults to GPT-6.2 Sol"
 file = "src/underwriting/cli.py"
-old = 'DEFAULT_MODEL = "claude-sonnet-5-5"'
-new = 'DEFAULT_MODEL = "claude-opus-5-5"'
+old = 'DEFAULT_MODEL = "gpt-6.2-sol"'
+new = 'DEFAULT_MODEL = "gpt-6.1-sol"'
 
 [[mutation]]
 name = "the build context drops .env"
@@ -254,3 +254,15 @@ name = "an OpenAI response without usage is not returned unpriced"
 file = "src/underwriting/adapters/openai_llm.py"
 old = 'if response.usage is None:'
 new = 'if False:'
+
+[[mutation]]
+name = "GPT-6.2 Sol is priced at its published rate"
+file = "src/underwriting/observability/pricing.py"
+old = '"gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00)'
+new = '"gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=1.00)'
+
+[[mutation]]
+name = "fast tests cannot see an exported OpenAI key"
+file = "tests/conftest.py"
+old = '("OPENAI_", "ANTHROPIC_", "AWS_", "OLLAMA_")'
+new = '("ANTHROPIC_", "AWS_", "OLLAMA_")'

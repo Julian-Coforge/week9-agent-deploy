@@ -36,10 +36,9 @@ FORBIDDEN_IN_CORE = (
 )
 # Everything that ships, found by a glob so a new file is covered the day it is added.
 SHIPPED_FILES = sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")])
-# One door per vendor SDK: only these files may import it (WEE-6). Swapping a vendor then
+# One door per vendor SDK: only these files may import it (WEE-6, M1b). Swapping a vendor then
 # touches one adapter. Adding an importer is a design change: update this table and PLAN.md.
 SDK_OWNERS = {
-    "anthropic": ["src/underwriting/adapters/anthropic_llm.py"],
     "openai": ["src/underwriting/adapters/openai_llm.py"],
 }
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
@@ -218,10 +217,6 @@ def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
 
 
 # ---------- one door per vendor SDK ----------
-def test_only_the_anthropic_adapter_imports_the_anthropic_sdk() -> None:
-    assert _importers_of("anthropic") == SDK_OWNERS["anthropic"]
-
-
 def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
     assert _importers_of("openai") == SDK_OWNERS["openai"]
 

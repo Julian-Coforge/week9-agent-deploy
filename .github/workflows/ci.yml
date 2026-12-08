@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [main]
 
-# CI holds no AWS or Anthropic credentials and never calls a paid model (§4, §10).
+# CI holds no AWS or OpenAI credentials and never calls a paid model (§4, §10).
 permissions:
   contents: read
 
@@ -112,7 +112,7 @@ jobs:
       # A fake secret where a real .env would sit, so the image check proves .dockerignore
       # and the named COPY lines keep it out of the image.
       - name: Plant a canary .env
-        run: echo "ANTHROPIC_API_KEY=canary-not-a-real-key" > .env
+        run: echo "OPENAI_API_KEY=canary-not-a-real-key" > .env
 
       - uses: docker/setup-buildx-action@v4
 
