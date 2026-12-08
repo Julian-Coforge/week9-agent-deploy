@@ -1,17 +1,17 @@
 ---
 name: "aaa-unit-testing"
-description: "Write or review tests using Arrange-Act-Assert with one assert per test, behaviour-describing names, fakes over mocks, fast/slow markers and strict xfail. Use when writing, reviewing or refactoring tests."
+description: "Write or review tests using Arrange-Act-Assert with few asserts per test, behaviour-describing names, fakes over mocks, fast/slow markers and strict xfail. Use when writing, reviewing or refactoring tests."
 ---
 
 # Arrange-Act-Assert unit testing
 
-Enterprise test standard. Language-agnostic rules; examples in pytest. Every rule below comes from a real, CI-green suite (RAG pipeline: chunking, vector store, BM25, rerank, LLM answer, web API, eval harness).
+The rules apply in any language; the examples and tool names are pytest.
 
 Apply when writing new tests, reviewing a test diff, or driving TDD (write the next failing test, then the minimal code).
 
 ## The ten rules
 
-1. **One behaviour per test. One assert per test.** Exactly one `assert` is the target. If a test needs two asserts, it is two tests.
+1. **One behaviour per test. Few asserts per test.** One `assert` is the ideal and two or three are fine when they describe one behaviour (a value and its side effect, say). Four is the most a style checker should allow. If the asserts describe two behaviours, it is two tests.
 2. **The name is the specification.** `test_<unit>_<condition>_<expected>`. A reader must know what broke from the name alone, without opening the file.
 3. **Arrange, Act, Assert are visibly separate.** Blank line between phases when there is more than one line of setup. One-line form is allowed only for pure functions with inline inputs.
 4. **Fakes over mocks for external services.** Inject dependencies as plain callables (embedder, scorer, LLM, clock, HTTP client). Pass a small deterministic fake. No patching of module internals.
@@ -24,9 +24,9 @@ Apply when writing new tests, reviewing a test diff, or driving TDD (write the n
 
 ---
 
-## 1. One assert per test
+## 1. Few asserts per test
 
-Split by observable behaviour, not by line count.
+Split by observable behaviour, not by assert count. A test that checks one behaviour with two or three closely related asserts is fine. A test that checks two behaviours is two tests, even if it has two asserts.
 
 Good: four tests, one fact each. A failure names the exact broken field.
 
@@ -46,7 +46,7 @@ def test_chunk_document_attaches_version():
     assert chunk_document(DOC, source="expenses-v1.4.md")[0]["version"] == "1.4"
 ```
 
-Bad: one test, four asserts. The first failure hides the other three.
+Weaker: one test, four asserts on four unrelated fields. The first failure hides the other three. Compare a whole value instead, or split by field when each field is its own behaviour.
 
 ```python
 def test_chunk_document():
@@ -57,7 +57,7 @@ def test_chunk_document():
     assert c["version"] == "1.4"
 ```
 
-### Allowed ways to keep one assert
+### Ways to keep asserts few
 
 - **Compare a whole value** when the behaviour *is* the whole value: `assert parse_frontmatter(md) == ({}, md)`; `assert [r["id"] for r in ranked] == ["c", "b", "a"]`.
 - **Project then compare**: `assert [s["section"] for s in split_sections(MD)] == ["PTO Policy", "Accrual", "Carryover"]`.
@@ -304,7 +304,7 @@ Shared fakes and isolated resources live in `conftest.py` as fixtures. Keep fast
 
 When reviewing a test diff, flag:
 
-1. More than one `assert` (suggest the split, with names).
+1. Asserts that describe more than one behaviour, or more than four in one test (suggest the split, with names). Two or three asserts on one behaviour are fine.
 2. Name lacks condition or expected outcome, or contains "and" / "works" / "correct".
 3. No visible phase separation in a multi-step test.
 4. `patch()` of internals where an injected fake would do.
@@ -319,7 +319,7 @@ When reviewing a test diff, flag:
 
 1. Pick the next behaviour from the edge-case checklist.
 2. Write its name first. If you can't name it in `unit_condition_expected` form, the behaviour is unclear.
-3. Write Arrange / Act / one Assert. Run it; confirm it fails for the right reason.
+3. Write Arrange / Act / Assert, with as few asserts as the behaviour needs. Run it; confirm it fails for the right reason.
 4. Write the minimum code to pass. Run fast suite (`-m "not slow"`).
 5. Refactor; tests stay green.
 6. When the unit is done, add one `test_real_` slow twin against the real dependency.

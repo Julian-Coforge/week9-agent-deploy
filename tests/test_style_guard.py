@@ -1,7 +1,7 @@
 """Guards the test and coupling standards so they cannot drift.
 
 Rules enforced (aaa-unit-testing and production-code-standards skills):
-- every test makes exactly one assertion (an ``assert`` or a ``pytest.raises`` block);
+- every test makes one to four assertions (an ``assert`` or a ``pytest.raises`` block);
 - no ``if`` / ``for`` / ``while`` / ``try`` in a test body;
 - every ``pytest.mark.parametrize`` passes ``ids=``;
 - the core (``domain``, ``agents``, ``pipeline``) never imports an edge
@@ -28,6 +28,9 @@ FORBIDDEN_IN_CORE = (
     "botocore",
 )
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
+# One assert is the ideal; several are fine when they describe one behaviour.
+# The guard can count asserts but not behaviours, so it only caps the count.
+MAX_ASSERTIONS_PER_TEST = 4
 
 
 def _file_id(path: Path) -> str:
@@ -76,7 +79,7 @@ def _tests_with_wrong_assert_count(path: Path) -> list[str]:
     return [
         f.name
         for f in _test_functions(path)
-        if _assertion_count(f) != 1
+        if not 1 <= _assertion_count(f) <= MAX_ASSERTIONS_PER_TEST
         and not (_assertion_count(f) == 0 and _is_exploding_fake_test(source_lines, f))
     ]
 
@@ -158,7 +161,7 @@ def _forbidden_imports(source: str, package: str) -> list[str]:
 
 # ---------- test standard ----------
 @pytest.mark.parametrize("path", TEST_FILES, ids=_file_id)
-def test_style_every_test_has_exactly_one_assertion(path: Path) -> None:
+def test_style_every_test_has_one_to_four_assertions(path: Path) -> None:
     assert _tests_with_wrong_assert_count(path) == []
 
 
@@ -234,8 +237,20 @@ def test_assert_counter_when_test_has_no_assertion_reports_it(tmp_path: Path) ->
     assert _tests_with_wrong_assert_count(sample) == ["test_nothing"]
 
 
-def test_assert_counter_when_test_has_two_assertions_reports_it(tmp_path: Path) -> None:
+def test_assert_counter_when_test_has_four_assertions_allows_it(tmp_path: Path) -> None:
     sample = tmp_path / "test_sample.py"
-    sample.write_text("def test_both() -> None:\n    assert 1\n    assert 2\n")
+    sample.write_text(
+        "def test_four() -> None:\n    assert 1\n    assert 2\n    assert 3\n    assert 4\n"
+    )
 
-    assert _tests_with_wrong_assert_count(sample) == ["test_both"]
+    assert _tests_with_wrong_assert_count(sample) == []
+
+
+def test_assert_counter_when_test_has_five_assertions_reports_it(tmp_path: Path) -> None:
+    sample = tmp_path / "test_sample.py"
+    sample.write_text(
+        "def test_five() -> None:\n"
+        "    assert 1\n    assert 2\n    assert 3\n    assert 4\n    assert 5\n"
+    )
+
+    assert _tests_with_wrong_assert_count(sample) == ["test_five"]

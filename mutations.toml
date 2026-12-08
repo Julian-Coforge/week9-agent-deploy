@@ -35,11 +35,17 @@ new = 'if False'
 [[mutation]]
 name = "a test with no assertion is rejected"
 file = "tests/test_style_guard.py"
-old = 'if _assertion_count(f) != 1'
-new = 'if _assertion_count(f) > 1'
+old = 'if not 1 <= _assertion_count(f) <= MAX_ASSERTIONS_PER_TEST'
+new = 'if not 0 <= _assertion_count(f) <= MAX_ASSERTIONS_PER_TEST'
 
 [[mutation]]
-name = "a test with two assertions is rejected"
+name = "a test with five assertions is rejected"
 file = "tests/test_style_guard.py"
-old = 'if _assertion_count(f) != 1'
-new = 'if _assertion_count(f) < 1'
+old = 'if not 1 <= _assertion_count(f) <= MAX_ASSERTIONS_PER_TEST'
+new = 'if not 1 <= _assertion_count(f)'
+
+[[mutation]]
+name = "a test with four assertions is allowed"
+file = "tests/test_style_guard.py"
+old = 'MAX_ASSERTIONS_PER_TEST = 4'
+new = 'MAX_ASSERTIONS_PER_TEST = 3'

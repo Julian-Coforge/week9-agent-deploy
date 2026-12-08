@@ -30,7 +30,7 @@ docs/               plan, architecture diagram, deployment doc, incidents
 
 ## Tests
 
-Test-first, Arrange-Act-Assert, one assert per test (PLAN.md §8).
+Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is the ideal, four the limit (PLAN.md §8).
 
 | Command | Runs |
 |---|---|

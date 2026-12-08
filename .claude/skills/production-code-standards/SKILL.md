@@ -33,7 +33,7 @@ This skill works in tandem with `fde-engineering-patterns`. This skill says wher
 
 Follow the `aaa-unit-testing` skill. In short:
 
-- One behaviour and one assert per test. Compare a whole value or a tuple when several fields form one behaviour.
+- One behaviour and few asserts per test: one is the ideal, two or three are fine for one behaviour, four is the limit. Compare a whole value or a tuple when several fields form one behaviour.
 - Names: `test_<unit>_<condition>_<expected>`.
 - Visible Arrange / Act / Assert blocks. No `if` or loops in test bodies; use `pytest.mark.parametrize` with `ids=`.
 - Fakes over mocks. Tests never call paid APIs; paid or slow tests are marked `slow`/`eval` and deselected by default (`addopts = -m 'not slow'`, `--strict-markers`).
