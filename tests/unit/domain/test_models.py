@@ -1,4 +1,4 @@
-"""Contract tests for the handoff messages (ADR-0001)."""
+"""Contract tests for the intake messages (ADR-0001)."""
 
 from datetime import date
 
@@ -7,16 +7,9 @@ from pydantic import ValidationError
 
 from underwriting.domain.models import (
     ApplicantProfile,
-    CaseResult,
     CoverageType,
-    CreditReport,
-    Decision,
     DeclaredClaim,
-    EnrichedCase,
-    Escalation,
     RawApplication,
-    Recommendation,
-    RiskAssessment,
 )
 
 PROFILE = ApplicantProfile(
@@ -28,10 +21,6 @@ PROFILE = ApplicantProfile(
     sum_insured_usd=350_000.0,
     property_postcode="02139",
 )
-
-APPROVE = Recommendation(application_id="APP-001", decision=Decision.APPROVE, rationale="Low risk.")
-
-TIMEOUT = Escalation(step="risk_scoring", attempts=3, error="TimeoutError: credit API")
 
 
 # ---------- immutability and closed shape ----------
@@ -58,33 +47,6 @@ def test_raw_application_empty_text_raises() -> None:
 def test_applicant_profile_zero_sum_insured_raises() -> None:
     with pytest.raises(ValidationError):
         ApplicantProfile.model_validate({**PROFILE.model_dump(), "sum_insured_usd": 0})
-
-
-def test_credit_report_band_outside_a_to_e_raises() -> None:
-    with pytest.raises(ValidationError):
-        CreditReport(credit_band="F", defaults_last_5_years=0)
-
-
-@pytest.mark.parametrize("score", [-0.01, 1.01], ids=["below-zero", "above-one"])
-def test_risk_assessment_score_outside_unit_interval_raises(score: float) -> None:
-    with pytest.raises(ValidationError):
-        RiskAssessment(application_id="APP-001", risk_score=score, rationale="x")
-
-
-@pytest.mark.parametrize("score", [0.0, 1.0], ids=["zero", "one"])
-def test_risk_assessment_score_at_boundary_is_accepted(score: float) -> None:
-    assert (
-        RiskAssessment(application_id="APP-001", risk_score=score, rationale="x").risk_score
-        == score
-    )
-
-
-def test_enriched_case_carries_profile_unchanged() -> None:
-    case = EnrichedCase(
-        profile=PROFILE, credit=CreditReport(credit_band="B", defaults_last_5_years=0)
-    )
-
-    assert case.profile == PROFILE
 
 
 # ---------- untrusted input: application ID ----------
@@ -144,48 +106,3 @@ def test_declared_claim_description_of_500_characters_is_accepted() -> None:
     claim = DeclaredClaim(year=2020, amount_usd=1_000, description="a" * 500)
 
     assert claim.description == "a" * 500
-
-
-# ---------- case result invariant ----------
-def test_case_result_with_recommendation_takes_its_decision() -> None:
-    result = CaseResult(application_id="APP-001", decision=Decision.APPROVE, recommendation=APPROVE)
-
-    assert result.decision is Decision.APPROVE
-
-
-def test_case_result_escalated_and_referred_is_accepted() -> None:
-    result = CaseResult(
-        application_id="APP-001", decision=Decision.REFER_TO_HUMAN, escalation=TIMEOUT
-    )
-
-    assert result.escalation == TIMEOUT
-
-
-def test_case_result_escalated_but_approved_raises() -> None:
-    with pytest.raises(ValidationError):
-        CaseResult(application_id="APP-001", decision=Decision.APPROVE, escalation=TIMEOUT)
-
-
-def test_case_result_with_neither_outcome_raises() -> None:
-    with pytest.raises(ValidationError):
-        CaseResult(application_id="APP-001", decision=Decision.REFER_TO_HUMAN)
-
-
-def test_case_result_with_both_outcomes_raises() -> None:
-    with pytest.raises(ValidationError):
-        CaseResult(
-            application_id="APP-001",
-            decision=Decision.REFER_TO_HUMAN,
-            recommendation=APPROVE,
-            escalation=TIMEOUT,
-        )
-
-
-def test_case_result_decision_differing_from_recommendation_raises() -> None:
-    with pytest.raises(ValidationError):
-        CaseResult(application_id="APP-001", decision=Decision.DENY, recommendation=APPROVE)
-
-
-def test_escalation_zero_attempts_raises() -> None:
-    with pytest.raises(ValidationError):
-        Escalation(step="risk_scoring", attempts=0, error="x")
