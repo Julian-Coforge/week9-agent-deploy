@@ -22,6 +22,8 @@ uw = "underwriting.cli:main"
 dev = [
     "mypy==2.4.1",
     "pip-audit==2.10.1",
+    # The nodejs extra ships Node as a wheel, so pyright needs no system Node.
+    "pyright[nodejs]==1.1.414",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.6",
@@ -53,6 +55,14 @@ mypy_path = "src"
 explicit_package_bases = true
 enable_error_code = ["ignore-without-code"]
 # Add plugins = ["pydantic.mypy"] in M0, once pydantic is a dependency.
+
+# ---------- pyright ----------
+# Second type checker, in strict mode, because it is what Pylance runs in the editor:
+# with the mode set here, the IDE and CI report the same errors.
+[tool.pyright]
+include = ["src", "tests", "scripts"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
 
 # ---------- pytest ----------
 [tool.pytest.ini_options]

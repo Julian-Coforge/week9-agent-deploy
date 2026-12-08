@@ -276,7 +276,7 @@ No paging or on-call: there is no live service.
 
 ## 8. Quality and testing
 
-**Static checks:** `ruff format`, `ruff check` and `mypy --strict` on new code, run locally and in CI. Reason: these catch typos and type errors in seconds, before a slow docker or AWS cycle.
+**Static checks:** `ruff format`, `ruff check`, `mypy --strict` and `pyright` in strict mode (the checker Pylance runs, so the editor and CI agree) on new code, run locally and in CI. Reason: these catch typos and type errors in seconds, before a slow docker or AWS cycle.
 
 **Test layers**
 
@@ -327,7 +327,7 @@ The per-milestone test-first backlogs are in §13.
 ## 10. Delivery process
 
 - **Branches:** short-lived, one purpose each (`feat/ollama-adapter`, `infra/vpc`), merged by PR into a protected `main`. Each person's PRs are reviewed by the other, so both understand both halves for the write-up.
-- **CI (scope item 6), ordered fast to slow:** `ruff`, then `mypy`, then `pytest -m "not slow"` with the branch-coverage floor, then `pip-audit`, then the mutation check (`mutations.toml`), then `terraform fmt/validate`, then `docker build`, then the image check (no `.env`, runs as non-root, `uw --help` exits 0). No AWS credentials in CI.
+- **CI (scope item 6), ordered fast to slow:** `ruff`, then `mypy` and `pyright`, then `pytest -m "not slow"` with the branch-coverage floor, then `pip-audit`, then the mutation check (`mutations.toml`), then `terraform fmt/validate`, then `docker build`, then the image check (no `.env`, runs as non-root, `uw --help` exits 0). No AWS credentials in CI.
 - **Environments:** `local` (native Python), `airgap` (Docker internal network), `aws-lab` (Terraform workspace). No staging or production.
 - **Release to AWS:** local `docker buildx build --platform linux/amd64` (or arm64, §14), tag with the git SHA, push to ECR, `terraform apply` with the new image digest, then `aws ecs run-task`. Terminal output is captured for deliverable item 2.
 - **Rollback:** re-run the task definition revision pinned to the previous digest. Tags are immutable in ECR, so a digest cannot change under us.

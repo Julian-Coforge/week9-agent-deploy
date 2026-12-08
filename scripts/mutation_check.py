@@ -56,7 +56,7 @@ def load(path: Path) -> Config:
 
 def stale(config: Config) -> list[str]:
     """One line per mutation that cannot be applied exactly once, or that changes nothing."""
-    found = []
+    found: list[str] = []
     for m in config.mutations:
         path = config.root / m.file
         count = path.read_text(encoding="utf-8").count(m.old) if path.is_file() else 0

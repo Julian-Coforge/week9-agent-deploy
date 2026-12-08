@@ -28,8 +28,9 @@ lint: ## Format check and lint (no changes)
 	$(BIN)/ruff format --check .
 	$(BIN)/ruff check .
 
-typecheck: ## mypy --strict
+typecheck: ## mypy --strict, then pyright strict (the checker Pylance runs in the editor)
 	$(BIN)/mypy --strict src tests scripts
+	$(BIN)/pyright --pythonpath $(BIN)/python
 
 test: ## Fast, free tests with the branch-coverage floor (no network, no paid calls)
 	$(BIN)/pytest -rs --cov --cov-report=term-missing
