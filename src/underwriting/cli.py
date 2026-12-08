@@ -21,9 +21,13 @@ from typing import TextIO, cast
 from underwriting.agents.intake import intake_agent
 from underwriting.domain.errors import PermanentError, TransientError
 from underwriting.domain.models import RawApplication
-from underwriting.observability.masking import mask_identifier
 from underwriting.observability.pricing import call_cost_usd
-from underwriting.observability.redaction import PiiRedactionFilter, install_redaction
+from underwriting.observability.redaction import (
+    PiiRedactionFilter,
+    install_redaction,
+    redact,
+    redact_text,
+)
 from underwriting.observability.usage import UsageRecorder
 from underwriting.ports import LLMClient
 
@@ -45,20 +49,24 @@ def load_application(path: Path) -> RawApplication:
 
 
 def run_intake(application: RawApplication, llm: LLMClient, out: TextIO) -> int:
-    """Run the intake agent once and print the masked profile, tokens and cost."""
+    """Run the intake agent once and print the redacted profile, tokens and cost.
+
+    On Fargate everything on stdout goes to CloudWatch, so printed lines get the
+    same redaction as log lines (WEE-7): listed fields show ``[REDACTED]``.
+    """
     recorder = UsageRecorder(llm)
     try:
         profile = intake_agent(application, recorder)
     except PermanentError as error:
-        print(f"intake failed permanently: {error}", file=out)
+        print(f"intake failed permanently: {redact_text(str(error))}", file=out)
         return EXIT_PERMANENT_FAILURE
     except TransientError as error:
-        print(f"intake failed (transient): {error}", file=out)
+        print(f"intake failed (transient): {redact_text(str(error))}", file=out)
         return EXIT_TRANSIENT_FAILURE
 
-    shown = profile.model_copy(update={"national_id": mask_identifier(profile.national_id)})
+    shown = redact(profile)
     print(f"intake_agent  {application.application_id}", file=out)
-    print(json.dumps(shown.model_dump(mode="json"), indent=2, ensure_ascii=False), file=out)
+    print(json.dumps(shown, indent=2, ensure_ascii=False), file=out)
     for response in recorder.responses:
         cost = call_cost_usd(response.model, response.input_tokens, response.output_tokens)
         total = response.input_tokens + response.output_tokens

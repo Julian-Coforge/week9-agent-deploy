@@ -169,3 +169,9 @@ name = "the CLI writes log lines without redaction"
 file = "src/underwriting/cli.py"
 old = 'return install_redaction(root_logger)'
 new = 'return PiiRedactionFilter()'
+
+[[mutation]]
+name = "the CLI prints the profile unredacted on stdout"
+file = "src/underwriting/cli.py"
+old = 'shown = redact(profile)'
+new = 'shown = profile.model_dump(mode="json")'

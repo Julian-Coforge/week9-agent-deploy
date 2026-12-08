@@ -69,6 +69,35 @@ def test_run_intake_masks_national_id_in_output() -> None:
     assert "123-45-6789" not in out.getvalue()
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["Priya Raman", "1986-04-12", "02139", "123-45-6789"],
+    ids=["full_name", "date_of_birth", "property_postcode", "national_id"],
+)
+def test_run_intake_redacts_listed_pii_in_printed_profile(value: str) -> None:
+    out = io.StringIO()
+
+    run_intake(APPLICATION, ScriptedLLM([EXTRACTION]), out)
+
+    assert value not in out.getvalue()
+
+
+def test_run_intake_prints_redaction_marker_for_name() -> None:
+    out = io.StringIO()
+
+    run_intake(APPLICATION, ScriptedLLM([EXTRACTION]), out)
+
+    assert f'"full_name": "{REDACTED}"' in out.getvalue()
+
+
+def test_run_intake_failure_masks_pii_in_error_line() -> None:
+    out = io.StringIO()
+
+    run_intake(APPLICATION, ScriptedLLM([TransientError("echoed 123-45-6789")]), out)
+
+    assert out.getvalue() == f"intake failed (transient): echoed {REDACTED}\n"
+
+
 def test_run_intake_prints_token_counts() -> None:
     out = io.StringIO()
 
