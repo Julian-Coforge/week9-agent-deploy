@@ -110,15 +110,50 @@ def _parametrize_without_ids(path: Path) -> list[str]:
     ]
 
 
-def _forbidden_imports(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text())
-    imported: list[str] = []
-    for node in ast.walk(tree):
+def _package_of(path: Path) -> str:
+    return ".".join(path.parent.relative_to(ROOT / "src").parts)
+
+
+def _is_dynamic_import(call: ast.Call) -> bool:
+    name = getattr(call.func, "attr", None) or getattr(call.func, "id", None)
+    return (
+        name in {"import_module", "__import__"}
+        and bool(call.args)
+        and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str)
+    )
+
+
+def _absolute_module(node: ast.ImportFrom, package: str) -> str:
+    # `from ..adapters import x` inside underwriting.agents is underwriting.adapters.
+    if node.level == 0:
+        return node.module or ""
+    base = package.split(".")[: len(package.split(".")) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+def _imported_names(source: str, package: str) -> set[str]:
+    """Every module the source imports, absolute, in every form Python allows."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            imported.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.append(node.module)
-    return [name for name in imported if name.startswith(FORBIDDEN_IN_CORE)]
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            module = _absolute_module(node, package)
+            names |= {module} | {f"{module}.{alias.name}" for alias in node.names}
+        elif isinstance(node, ast.Call) and _is_dynamic_import(node):
+            names.add(ast.literal_eval(node.args[0]))
+    return names
+
+
+def _forbidden_imports(source: str, package: str) -> list[str]:
+    """The FORBIDDEN_IN_CORE entries this source imports."""
+    names = _imported_names(source, package)
+    return [
+        forbidden
+        for forbidden in FORBIDDEN_IN_CORE
+        if any(name == forbidden or name.startswith(f"{forbidden}.") for name in names)
+    ]
 
 
 # ---------- test standard ----------
@@ -140,4 +175,52 @@ def test_style_parametrize_always_names_ids(path: Path) -> None:
 # ---------- coupling standard ----------
 @pytest.mark.parametrize("path", CORE_FILES, ids=_file_id)
 def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
-    assert _forbidden_imports(path) == []
+    assert _forbidden_imports(path.read_text(), _package_of(path)) == []
+
+
+# ---------- the import scanner itself ----------
+# An import form the scanner cannot see is an import it cannot forbid.
+@pytest.mark.parametrize(
+    ("source", "forbidden"),
+    [
+        ("import anthropic", "anthropic"),
+        ("import boto3.session", "boto3"),
+        ("from botocore.config import Config", "botocore"),
+        ("from underwriting.adapters import ollama", "underwriting.adapters"),
+        ("from underwriting import adapters", "underwriting.adapters"),
+        ("from ..adapters import ollama", "underwriting.adapters"),
+        ("from .. import cli", "underwriting.cli"),
+        ("def build():\n    import anthropic", "anthropic"),
+        ('importlib.import_module("underwriting.cli")', "underwriting.cli"),
+        ('__import__("boto3")', "boto3"),
+    ],
+    ids=[
+        "import",
+        "import_submodule",
+        "from_submodule",
+        "from_package_path",
+        "from_parent_import_name",
+        "relative_module",
+        "relative_name",
+        "inside_function",
+        "import_module",
+        "dunder_import",
+    ],
+)
+def test_import_scanner_sees_every_import_form(source: str, forbidden: str) -> None:
+    assert _forbidden_imports(source, "underwriting.agents") == [forbidden]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import json",
+        "from underwriting.domain import models",
+        "from . import intake",
+        "from ..domain import models",
+        "import anthropic_tokenizer",
+    ],
+    ids=["stdlib", "core_absolute", "sibling", "core_relative", "similar_name"],
+)
+def test_import_scanner_allows_core_and_unrelated_imports(source: str) -> None:
+    assert _forbidden_imports(source, "underwriting.agents") == []
