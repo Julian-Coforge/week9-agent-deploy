@@ -2,7 +2,7 @@
 
 ## Summary
 
-We will take the **intake agent** from Julian's own Week 8 underwriting pipeline (the local project at `~/Desktop/FDE Course/Week 8/Assignment/Multi-Agent-Underwriting-Pipeline`, vendored into this repo in M0) (`uw run <file> --step intake`: `RawApplication` in, `ApplicantProfile` out) and run it behind three LLM backends:
+We will take the **intake agent** from Julian's own Week 8 underwriting pipeline (the local project at `~/Desktop/FDE Course/Week 8/Assignment/Multi-Agent-Underwriting-Pipeline`, with only its intake slice vendored into this repo in M0) (`uw run <file> --step intake`: `RawApplication` in, `ApplicantProfile` out) and run it behind three LLM backends:
 
 1. **External API:** `AnthropicLLM` (existing), switched from the Week 8 default (Opus 5.5) to **Claude Sonnet 5.5**. Intake is field extraction, so Opus is more model than it needs; Sonnet costs half as much and is a fairer comparison against a 3B local model. Bedrock uses the same Sonnet 5.5 model.
 2. **Private cloud:** a new `BedrockLLM`, running on ECS/Fargate in a private subnet. It reaches Bedrock through VPC endpoints, with no NAT gateway on that path.
@@ -378,11 +378,11 @@ Rubric-critical milestones are marked **(R)**. After the shared foundation (M0 t
 
 | # | Owner | Milestone | Scope item | Screenshots | Depends on |
 |---|---|---|---|---|---|
-| M0 | Julian + Niraj | Vendor `underwriting` from Julian's local Week 8 project; intake runs locally on the test input; Sonnet 5.5 baseline; expected profiles labelled; test input frozen; request Bedrock model access | Base (R) | | |
+| M0 | Julian + Niraj | Vendor the intake slice of `underwriting` from Julian's local Week 8 project (no other agents, mock sources or their models and ports); intake runs locally on the test input; Sonnet 5.5 baseline; expected profiles labelled; test input frozen; request Bedrock model access | Base (R) | | |
 | M1 | Julian + Niraj | Swap layer: `UW_LLM_BACKEND` selection in `build_llm`, model ID from config (Sonnet 5.5 default), pricing entry for Sonnet 5.5 | Base (R) | | M0 |
 | M2 | Julian + Niraj | PII redaction log filter | Extra 5 | | M0 |
-| M3 | Julian | `OllamaLLM` adapter; native on-prem run; GitHub Actions CI (lint, types, fast tests) | Base (R), extra 6 | 5, 6 | M1 |
-| M4 | Julian | Air-gap proof on internal Docker network; CI image-build step | Extra 3, extra 6 | 5 (extended), 6 | M3, Dockerfile from M5 |
+| M3 | Julian | `OllamaLLM` adapter; native on-prem run (GitHub Actions CI for lint, types and fast tests already runs from `.github/workflows/ci.yml`) | Base (R) | 5, 6 | M1 |
+| M4 | Julian | Air-gap proof on internal Docker network; CI image checks | Extra 3, extra 6 | 5 (extended), 6 | M3, Dockerfile from M5 |
 | M5 | Niraj | Dockerfile and image checks first; then Terraform IAM (`terraform apply -target=module.iam`, confirm and screenshot); then VPC, SG, endpoints, ECR, task definitions; ECR push; anthropic-variant run on Fargate | Base (R), extra 4 | 1, 2, 3, 4 | M1, M2 |
 | M6 | Niraj | `BedrockLLM` adapter; bedrock-variant run with no NAT; Bedrock leg of the eval | Extra 1 | 1, 3 (updated) | M5 |
 | M7 | Julian | Eval harness across all three apps and backends; results table; comparison draft | Extra 2 | 8 | M3, M6 (Bedrock results) |
@@ -412,9 +412,10 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 ### Test-first backlogs
 
 **M0 (shared)**
-- `run_intake_with_fake_llm_returns_valid_profile` (happy path through the port)
-- `run_intake_with_missing_required_field_raises_validation_error`
-- `test_input_file_sha256_matches_recorded_value` (frozen input)
+- `run_intake_with_fake_llm_returns_valid_profile` (happy path through the port): covered by the vendored `test_intake_agent_known_application_*` and `test_run_intake_success_returns_exit_ok`
+- `run_intake_with_missing_required_field_raises_validation_error`: covered by the vendored `test_intake_agent_model_reports_missing_field_raises_permanent_error` and `test_run_intake_missing_field_returns_permanent_exit_code` (a missing field is a `PermanentError`, exit code 2)
+- `test_input_file_sha256_matches_recorded_value` and `test_sample_applications_match_recorded_sha256` (frozen input and samples)
+- Scanner cases for `openai`, `httpx`, `httpx2` and `requests` in `FORBIDDEN_IN_CORE`
 
 **M1 (shared)**
 - `build_llm_with_unknown_backend_raises_value_error`
@@ -480,7 +481,7 @@ Only Julian and Niraj can make these. A recommendation is given for each. Decide
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D2 | How Week 8 code gets into this repo | Vendor a copy / git submodule / pip install from git | **Vendor a copy** of the `underwriting` package from Julian's local Week 8 project (never its `.env`). Docker build and the air-gap demo then need no network fetch, which is the point of the air-gap section |
+| D2 | How Week 8 code gets into this repo | Vendor a copy / git submodule / pip install from git | **Vendor a copy** of the intake slice of the `underwriting` package from Julian's local Week 8 project (never its `.env`): the intake agent, its prompt, the `LLMClient` port, the Anthropic adapter, observability and retry. The other agents and mock sources stay out. Docker build and the air-gap demo then need no network fetch, which is the point of the air-gap section |
 | D3 | IaC tool (Niraj) | Terraform / CloudFormation | **Terraform**, if Niraj has used it: `plan` output makes good screenshots and `destroy` is reliable. CloudFormation if you prefer to stay AWS-only with no extra install |
 | D4 | Keep the Anthropic-API variant on AWS? | Keep both variants / Bedrock only on AWS | **Keep both**: it needs a temporary NAT (~$0.15) but gives the three-way comparison you asked for, and shows the secret-injection pattern |
 | D6 | Test input for the PDF | app_001 / app_002 / app_003 | **app_003_borderline**: a borderline case is where model quality differences show most |

@@ -8,10 +8,15 @@ version = "0.1.0"
 description = "Week 9: the Week 8 intake agent deployed to AWS (ECR + ECS/Fargate) and a simulated air-gapped on-prem environment (Ollama)."
 readme = "README.md"
 requires-python = ">=3.12"
-# Runtime dependencies arrive with the vendored Week 8 package in M0 (anthropic, pydantic,
-# python-dotenv), then boto3 (M6, Bedrock). Pin each one exactly: the image build and the
-# air-gap tarball must be reproducible on both machines.
-dependencies = []
+# Pin each one exactly: the image build and the air-gap tarball must be reproducible on both
+# machines. Versions match the Week 8 venv the intake agent was tested with (WEE-5). boto3
+# arrives in M6 (Bedrock).
+dependencies = [
+    # The adapter tests list every SDK error class, so an upgrade is a reviewed change.
+    "anthropic==2.16.0",
+    "pydantic==2.14.4",
+    "python-dotenv==1.2.4",
+]
 
 [project.scripts]
 # underwriting.cli lands in M0 with the vendored package.
@@ -20,6 +25,9 @@ uw = "underwriting.cli:main"
 [project.optional-dependencies]
 # Exact pins so `make setup` gives Julian, Niraj and CI the same toolchain.
 dev = [
+    # Adapter tests build an anthropic client on an httpx2.MockTransport, so the SDK's own
+    # code runs with no socket (test-isolation rule 10). Same version anthropic resolves to.
+    "httpx2==2.17.0",
     "mypy==2.4.1",
     "pip-audit==2.10.1",
     # The nodejs extra ships Node as a wheel, so pyright needs no system Node.
@@ -44,6 +52,11 @@ extend-exclude = [".claude"]
 # PGH rejects a bare `# noqa` or `# type: ignore`: every ignore names its rule.
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT", "PGH"]
 
+[tool.ruff.lint.per-file-ignores]
+# Test fakes stand in for vendor SDK objects (anthropic client, messages, error classes) whose
+# shapes are typed Any at that boundary; carried over from Week 8 with the adapter tests.
+"tests/**" = ["ANN401"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["underwriting", "tests"]
 
@@ -54,7 +67,12 @@ strict = true
 mypy_path = "src"
 explicit_package_bases = true
 enable_error_code = ["ignore-without-code"]
-# Add plugins = ["pydantic.mypy"] in M0, once pydantic is a dependency.
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 # ---------- pyright ----------
 # Second type checker, in strict mode, because it is what Pylance runs in the editor:
@@ -85,9 +103,8 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
-# Floor = the measured value, and it only moves up. 2026-12-08: 100, with the package still
-# a placeholder. M0 vendors the Week 8 package: measure it with `make test` and set the
-# floor to that number, with the date, in the same PR.
+# Floor = the measured value, and it only moves up. 2026-12-08: 100, measured with `make test`
+# after M0 vendored the intake slice (423 statements, 50 branches, none missed).
 fail_under = 100
 exclude_also = [
     "if TYPE_CHECKING:",

@@ -17,13 +17,14 @@ make check                 # what CI runs: format check, lint, mypy --strict, py
 ## Layout
 
 ```
-src/underwriting/   vendored Week 8 package (M0) + new Ollama/Bedrock adapters
+src/underwriting/   vendored Week 8 intake slice (M0) + new Ollama/Bedrock adapters
 tests/unit/         fast tests, fakes only, run in CI
 tests/integration/  real Ollama / Bedrock / Docker, marked slow, local only
+tests/eval/         paid real-model checks, marked eval, never run by make test-slow or CI
 infra/terraform/    AWS IAM, VPC, endpoints, ECR, ECS (Niraj)
 onprem/             air-gap network, staging and probe scripts (Julian)
 eval/               expected profiles and results
-data/applications/  synthetic Week 8 apps (M0)
+data/applications/  the three frozen Week 8 sample apps, hashes in data/README.md (M0)
 docs/               plan, architecture diagram, deployment doc, incidents
 .claude/skills/     shared Claude Code skills
 ```

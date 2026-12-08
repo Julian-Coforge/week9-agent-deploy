@@ -55,3 +55,34 @@ name = "make test-slow never runs a paid eval test"
 file = "Makefile"
 old = '-m "slow and not eval"'
 new = '-m slow'
+
+[[mutation]]
+name = "an edited test input is caught"
+file = "tests/unit/data/test_frozen_inputs.py"
+old = '"app_003_borderline.json": "c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f"'
+new = '"app_003_borderline.json": "078972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f"'
+
+[[mutation]]
+name = "an application with a missing field fails permanently"
+file = "src/underwriting/agents/intake.py"
+old = 'raise PermanentError(f"{AGENT}: application is missing required fields: {missing}")'
+new = 'pass'
+
+[[mutation]]
+name = "the model never sees the full national ID"
+file = "src/underwriting/agents/intake.py"
+old = 'return mask_identifier(value) if key in MASKED_FORM_FIELDS else value'
+new = 'return value'
+
+[[mutation]]
+name = "the application ID comes from the input, not the model"
+file = "src/underwriting/agents/intake.py"
+old = '{**reconciled, "application_id": application.application_id}'
+new = '{"application_id": application.application_id, **reconciled}'
+
+[[mutation]]
+name = "core may not import an HTTP client"
+file = "tests/test_style_guard.py"
+old = '''    "httpx",
+    "httpx2",'''
+new = '''    "httpx2",'''

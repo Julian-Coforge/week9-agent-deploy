@@ -26,6 +26,12 @@ FORBIDDEN_IN_CORE = (
     "anthropic",
     "boto3",
     "botocore",
+    # Any HTTP client or other vendor SDK in the core would bypass the LLMClient port.
+    # Ollama is reached over HTTP, so the HTTP clients are forbidden too (WEE-5).
+    "openai",
+    "httpx",
+    "httpx2",
+    "requests",
 )
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
 # One assert is the ideal; several are fine when they describe one behaviour.
@@ -196,6 +202,10 @@ def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
         ("def build():\n    import anthropic", "anthropic"),
         ('importlib.import_module("underwriting.cli")', "underwriting.cli"),
         ('__import__("boto3")', "boto3"),
+        ("import openai", "openai"),
+        ("from httpx import Client", "httpx"),
+        ("import httpx2", "httpx2"),
+        ("import requests.adapters", "requests"),
     ],
     ids=[
         "import",
@@ -208,6 +218,10 @@ def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
         "inside_function",
         "import_module",
         "dunder_import",
+        "openai",
+        "httpx",
+        "httpx2",
+        "requests",
     ],
 )
 def test_import_scanner_sees_every_import_form(source: str, forbidden: str) -> None:
