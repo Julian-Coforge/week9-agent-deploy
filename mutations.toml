@@ -122,3 +122,46 @@ name = "the model defaults to Sonnet 5.5"
 file = "src/underwriting/cli.py"
 old = 'DEFAULT_MODEL = "claude-sonnet-5-5"'
 new = 'DEFAULT_MODEL = "claude-opus-5-5"'
+
+[[mutation]]
+name = "the build context drops .env"
+file = ".dockerignore"
+# `.env` alone also matches inside `.env.*`, so the old text spans both lines to be unique.
+old = ".env\n.env.*"
+new = ".env.*"
+
+[[mutation]]
+name = "the image copies named paths only, never the whole context"
+file = "Dockerfile"
+old = 'COPY src/ src/'
+new = 'COPY . .'
+
+[[mutation]]
+name = "the image runs as a non-root user"
+file = "Dockerfile"
+old = 'USER uw'
+new = 'USER root'
+
+[[mutation]]
+name = "the base image is pinned by digest"
+file = "Dockerfile"
+old = '@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016'
+new = ''
+
+[[mutation]]
+name = "the image starts uw directly, not under a shell"
+file = "Dockerfile"
+old = 'ENTRYPOINT ["uw"]'
+new = 'ENTRYPOINT uw'
+
+[[mutation]]
+name = "the image never writes bytecode at run time"
+file = "Dockerfile"
+old = 'PYTHONDONTWRITEBYTECODE=1'
+new = 'PYTHONDONTWRITEBYTECODE=0'
+
+[[mutation]]
+name = "the image adds no OS packages"
+file = "Dockerfile"
+old = 'RUN pip install'
+new = 'RUN apt-get install -y curl && pip install'
