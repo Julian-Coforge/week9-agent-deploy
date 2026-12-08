@@ -49,7 +49,7 @@ make tf-check     # terraform fmt + validate
 - Do the ticket in front of you. Don't implement other milestones' work or the other person's half.
 
 **Code**
-- Layout: `src/underwriting/` (vendored Week 8 package), new adapters in `src/underwriting/adapters/`, prompts in `src/underwriting/prompts/`. Dependencies go in `pyproject.toml` with exact pins; there is no `requirements.txt`.
+- Layout: `src/underwriting/` (vendored Week 8 intake slice only), new adapters in `src/underwriting/adapters/`, prompts in `src/underwriting/prompts/`. Dependencies go in `pyproject.toml` with exact pins; there is no `requirements.txt`.
 - The core (`domain`, `agents`, `pipeline`) never imports `adapters`, `cli`, `anthropic`, `boto3` or `botocore`. `tests/test_style_guard.py` enforces this and the AAA rules.
 - Backend is chosen only in `cli.build_llm` via `UW_LLM_BACKEND=anthropic|bedrock|ollama`.
 - Every LLM call logs `model_id`, tokens, `cost_usd`, `backend`, `run_id`. Unpriced models must fail loudly.
