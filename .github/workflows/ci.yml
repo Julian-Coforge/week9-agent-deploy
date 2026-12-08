@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+# CI holds no AWS or Anthropic credentials and never calls a paid model (§4, §10).
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, types, tests, audit (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12 is the container's version and the minimum supported; 3.14 is local development.
+        python-version: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      # Ordered fast to slow so the cheapest failure is reported first.
+      - name: Format check
+        run: ruff format --check .
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Type check
+        run: mypy --strict src tests
+
+      - name: Fast tests (no network, no paid calls)
+        run: pytest -m "not slow and not eval" -rs
+
+      - name: Dependency audit
+        run: pip-audit --skip-editable
+
+  terraform:
+    name: Terraform fmt and validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Detect Terraform code
+        id: detect
+        run: |
+          if find infra/terraform -name '*.tf' | grep -q .; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No .tf files yet (added in M5); skipping."
+          fi
+
+      - uses: hashicorp/setup-terraform@v4
+        if: steps.detect.outputs.present == 'true'
+
+      - name: fmt
+        if: steps.detect.outputs.present == 'true'
+        run: terraform -chdir=infra/terraform fmt -check -recursive
+
+      - name: init (no backend, no credentials)
+        if: steps.detect.outputs.present == 'true'
+        run: terraform -chdir=infra/terraform init -backend=false -input=false
+
+      - name: validate
+        if: steps.detect.outputs.present == 'true'
+        run: terraform -chdir=infra/terraform validate
+
+  image:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: quality
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Detect Dockerfile
+        id: detect
+        run: |
+          if [ -f Dockerfile ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Dockerfile yet (added in M5); skipping."
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.detect.outputs.present == 'true'
+
+      - name: Build
+        if: steps.detect.outputs.present == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          load: true
+          tags: week9-intake:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Image checks (no .env in the image, non-root user, `uw --help` exits 0) are added
+      # here in M4/M5 alongside the Dockerfile, test-first.

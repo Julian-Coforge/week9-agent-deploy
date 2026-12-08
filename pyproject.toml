@@ -1,0 +1,80 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "underwriting"
+version = "0.1.0"
+description = "Week 9: the Week 8 intake agent deployed to AWS (ECR + ECS/Fargate) and a simulated air-gapped on-prem environment (Ollama)."
+readme = "README.md"
+requires-python = ">=3.12"
+# Runtime dependencies arrive with the vendored Week 8 package in M0 (anthropic, pydantic,
+# python-dotenv), then boto3 (M6, Bedrock). Pin each one exactly: the image build and the
+# air-gap tarball must be reproducible on both machines.
+dependencies = []
+
+[project.scripts]
+# underwriting.cli lands in M0 with the vendored package.
+uw = "underwriting.cli:main"
+
+[project.optional-dependencies]
+# Exact pins so `make setup` gives Julian, Niraj and CI the same toolchain.
+dev = [
+    "mypy==2.4.1",
+    "pip-audit==2.10.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/underwriting"]
+
+# ---------- ruff ----------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# Vendored skills are copied verbatim; their markdown code samples are not project code.
+extend-exclude = [".claude"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["underwriting", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN401"]
+
+# ---------- mypy ----------
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+explicit_package_bases = true
+# Add plugins = ["pydantic.mypy"] in M0, once pydantic is a dependency.
+
+# ---------- pytest ----------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+# Default run is the fast, free suite. Override with -m slow or -m eval.
+addopts = "--strict-markers --import-mode=importlib -m 'not slow and not eval'"
+xfail_strict = true
+markers = [
+    "slow: needs a real external resource (local Ollama, real Bedrock, Docker); run locally only",
+    "eval: calls a paid model; run manually, never in CI",
+]
+
+# ---------- coverage ----------
+[tool.coverage.run]
+source = ["underwriting"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "\\.\\.\\.",
+]
