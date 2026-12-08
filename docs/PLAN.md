@@ -4,7 +4,7 @@
 
 We will take the **intake agent** from Julian's own Week 8 underwriting pipeline (the local project at `~/Desktop/FDE Course/Week 8/Assignment/Multi-Agent-Underwriting-Pipeline`, with only its intake slice vendored into this repo in M0) (`uw run <file> --step intake`: `RawApplication` in, `ApplicantProfile` out) and run it behind three LLM backends:
 
-1. **External API:** `AnthropicLLM` (existing), switched from the Week 8 default (Opus 5.5) to **Claude Sonnet 5.5**. Intake is field extraction, so Opus is more model than it needs; Sonnet costs half as much and is a fairer comparison against a 3B local model. Bedrock uses the same Sonnet 5.5 model.
+1. **External API:** a new `OpenAILLM` calling the OpenAI API with **GPT-6.2 Sol** (`gpt-6.2-sol`). It replaces the vendored `AnthropicLLM` (Claude Sonnet 5.5) in M1b, because only OpenAI models are available on Bedrock in Niraj's AWS account and we want the same model on both cloud paths (D15, decided 2026-12-08). GPT-6.2 Sol is OpenAI's mid tier at the same list price as Sonnet 5.5 ($2 / $10), so the cost reasoning behind the original Sonnet choice still holds. Bedrock uses the same GPT-6.2 Sol model.
 2. **Private cloud:** a new `BedrockLLM`, running on ECS/Fargate in a private subnet. It reaches Bedrock through VPC endpoints, with no NAT gateway on that path.
 3. **On-prem:** a new `OllamaLLM` calling `llama3.2:3b`. It runs in a container on an internal Docker network with no internet route.
 
@@ -14,11 +14,11 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 **Tier: Prototype, with production-grade security and cost sections.** The tier fits because this is a course lab with no real users or real applicant data. The security, IAM, networking and cost sections are still written in full, because 60 of the 100 rubric points are about them.
 
-**Main risks:** Sonnet 5.5 on Bedrock can only be called through an inference profile, which widens the IAM resource list from one ARN to four (§9, D12); the AWS account is shared with other teams (D13); NAT gateways and interface endpoints cost money even when idle.
+**Main risks:** GPT-6.2 Sol on Bedrock can only be called through an inference profile, which widens the IAM resource list from one ARN to four (§9, D12); the AWS account is shared with other teams (D13); NAT gateways and interface endpoints cost money even when idle.
 
-**Estimated cost:** about **$3.00 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.25 (from the measured M0 run).
+**Estimated cost:** about **$3.30 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.60. That figure is an estimate: GPT-6.2 Sol always spends some reasoning tokens, billed as output, so the per-run cost is set from the M1b baseline run, not from the Sonnet run in M0.
 
-**First milestone:** M0. Bring the intake agent into this repo, run it locally on the chosen test input, and record the Claude baseline output.
+**First milestone:** M0. Bring the intake agent into this repo, run it locally on the chosen test input, and record the Claude baseline output (done). M1b records a new GPT-6.2 Sol baseline on the same input.
 
 **Team:** Julian owns the **on-prem half** (Ollama adapter, air-gap proof, eval harness, CI; screenshots 5 and 6). Niraj owns the **AWS half** (Dockerfile, Terraform for IAM/VPC/SG/endpoints/ECR, Bedrock adapter, ECR push, Fargate runs; screenshots 1 to 4). They build the shared foundation together first. See §13.
 
@@ -26,9 +26,9 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 ![Architecture](architecture.png)
 
-Source: [`architecture.mmd`](architecture.mmd), also rendered as [`architecture.svg`](architecture.svg). Dashed red = temporary (NAT exists only for the anthropic-variant demo). Green = network or security controls. Yellow = IAM roles.
+Source: [`architecture.mmd`](architecture.mmd), also rendered as [`architecture.svg`](architecture.svg). Dashed red = temporary (NAT exists only for the openai-variant demo). Green = network or security controls. Yellow = IAM roles.
 
-**The diagram is behind the text on four points** proposed in §14 (D10 to D13): it shows one execution role (the text has two), one private subnet (two), "1 model ARN" on the Bedrock task role (one profile ARN plus three model ARNs) and the log group `/week9/intake` (`/cohort2-teamjulian-underwriting/intake`). It is redrawn from `architecture.mmd` once those rows are agreed.
+**The diagram is behind the text on four points** proposed in §14 (D10 to D13): it shows one execution role (the text has two), one private subnet (two), "1 model ARN" on the Bedrock task role (one profile ARN plus three model ARNs) and the log group `/week9/intake` (`/cohort2-teamjulian-underwriting/intake`). It is redrawn from `architecture.mmd` once those rows are agreed. The model names in it already show GPT-6.2 Sol (D15).
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ flowchart LR
 
   subgraph DEV["Developer workstation and CI"]
     direction TB
-    SRC["week9-agent-deploy repo<br/>vendored Week 8 'underwriting' pkg<br/>intake agent + LLMClient port<br/>Anthropic | Bedrock | Ollama adapters"]
+    SRC["week9-agent-deploy repo<br/>vendored Week 8 'underwriting' pkg<br/>intake agent + LLMClient port<br/>OpenAI | Bedrock | Ollama adapters"]
     GHA["GitHub Actions CI<br/>ruff, mypy, pytest -m 'not slow'<br/>terraform validate, pip-audit<br/>docker build + image checks<br/>(no AWS credentials)"]
     TF["Terraform<br/>IAM, VPC, SG, endpoints,<br/>ECR, task definitions<br/>apply / destroy"]
     BUILD["docker buildx build<br/>tag = git SHA"]
@@ -50,8 +50,8 @@ flowchart LR
   subgraph AWS["AWS account, us-east-1"]
     direction TB
     subgraph IAM["IAM (least privilege)"]
-      EXR["Execution role<br/>ecr pull: 1 repo<br/>logs:PutLogEvents: 1 log group<br/>secretsmanager:GetSecretValue: 1 secret (anthropic variant only)"]:::role
-      TRA["Task role, anthropic variant<br/>no permissions"]:::role
+      EXR["Execution role<br/>ecr pull: 1 repo<br/>logs:PutLogEvents: 1 log group<br/>secretsmanager:GetSecretValue: 1 secret (openai variant only)"]:::role
+      TRA["Task role, openai variant<br/>no permissions"]:::role
       TRB["Task role, bedrock variant<br/>bedrock:InvokeModel: 1 model ARN"]:::role
     end
     ECR[("ECR repo<br/>immutable tags<br/>scan on push")]
@@ -62,16 +62,16 @@ flowchart LR
         SG{{"Task SG<br/>inbound: none<br/>outbound: 443 only"}}:::sec
         VPCE["Interface endpoints<br/>ecr.api, ecr.dkr, logs,<br/>secretsmanager, bedrock-runtime<br/>+ S3 gateway endpoint"]:::sec
       end
-      subgraph PUB["Public subnet (anthropic demo only)"]
+      subgraph PUB["Public subnet (openai demo only)"]
         NAT["NAT gateway<br/>temporary, destroyed after demo"]:::temp
       end
     end
     CW[("CloudWatch Logs<br/>/week9/intake, 7-day retention<br/>JSON logs + spans, redacted")]
-    SM[("Secrets Manager<br/>ANTHROPIC_API_KEY")]
-    BR["Amazon Bedrock<br/>Claude Sonnet 5.5 (same model as API)"]
+    SM[("Secrets Manager<br/>OPENAI_API_KEY")]
+    BR["Amazon Bedrock<br/>GPT-6.2 Sol (same model as API)"]
   end
 
-  ANT["Anthropic API<br/>Claude Sonnet 5.5"]:::ext
+  OAI["OpenAI API<br/>GPT-6.2 Sol"]:::ext
 
   subgraph ONPREM["Simulated on-prem: Mac + Docker"]
     direction TB
@@ -80,7 +80,7 @@ flowchart LR
       AGENT["intake container<br/>UW_LLM_BACKEND=ollama<br/>OLLAMA_HOST=http://ollama:11434"]
       OLL["Ollama container<br/>llama3.2:3b"]
     end
-    PROBE["Air-gap probe<br/>curl api.anthropic.com: FAIL<br/>pip install: FAIL<br/>ollama /api/tags: OK"]:::sec
+    PROBE["Air-gap probe<br/>curl api.openai.com: FAIL<br/>pip install: FAIL<br/>ollama /api/tags: OK"]:::sec
     TARBALL --> AGENT
     TARBALL --> OLL
     AGENT -- "HTTP 11434" --> OLL
@@ -94,14 +94,14 @@ flowchart LR
   ECR -- "image pull via endpoints" --> VPCE
   VPCE --> TASK
   EXR -. "assumed by ECS agent" .-> TASK
-  TRA -. "anthropic variant" .-> TASK
+  TRA -. "openai variant" .-> TASK
   TRB -. "bedrock variant" .-> TASK
   SG --- TASK
   TASK -- "logs via endpoint" --> CW
-  TASK -- "secret at start (anthropic only)" --> SM
+  TASK -- "secret at start (openai only)" --> SM
   TASK -- "bedrock variant: PrivateLink, no NAT" --> BR
-  TASK -- "anthropic variant: HTTPS" --> NAT
-  NAT --> ANT
+  TASK -- "openai variant: HTTPS" --> NAT
+  NAT --> OAI
   BUILD -. "docker save" .-> TARBALL
 ```
 
@@ -114,7 +114,7 @@ flowchart LR
 | # | Criterion | Target | How measured |
 |---|---|---|---|
 | S1 | AWS run succeeds under the dedicated roles and gives a correct result | Exit code 0, a valid `ApplicantProfile`, and it matches the hand-labelled expected profile for the test input on the key fields | ECS task `STOPPED` with exit 0; output in CloudWatch; eval scorer run on that output |
-| S2 | On-prem run succeeds with no internet route | Exit code 0 and a valid `ApplicantProfile` | Container on an `--internal` network. An outbound probe to `api.anthropic.com` fails |
+| S2 | On-prem run succeeds with no internet route | Exit code 0 and a valid `ApplicantProfile` | Container on an `--internal` network. An outbound probe to `api.openai.com` fails |
 | S3 | Same test input on every backend | 3 of 3 backends run on `docs/test_input.json` | Run log lists the input file's SHA-256 for each run |
 | S4 | IAM is least privilege | Every action has a written justification. No `*` in Action. No `*` in Resource except the two listed exceptions: `ecr:GetAuthorizationToken`, and the log-stream suffix of the one log group (§9, D10) | Policy JSON is checked by a unit test, plus the IAM screenshot |
 | S5 | Field accuracy is measured | Score reported for each backend over the 3 apps × 3 repeats | Eval harness compares output against hand-labelled expected profiles |
@@ -133,7 +133,7 @@ flowchart LR
 
 **Shared core (unchanged from Week 8):** the `uw` CLI loads a `RawApplication` JSON, validates it, runs the intake step, and emits an `ApplicantProfile`. The LLM call goes through `LLMClient.complete(LLMRequest) -> LLMResponse` in `ports.py`. `cli.py build_llm` picks the adapter.
 
-**New adapters (this repo):** `BedrockLLM` (boto3 `bedrock-runtime`) and `OllamaLLM` (HTTP to `OLLAMA_HOST`). The backend is chosen with `UW_LLM_BACKEND=anthropic|bedrock|ollama`.
+**New adapters (this repo):** `OpenAILLM` (the `openai` SDK, replacing the vendored `AnthropicLLM` in M1b), `BedrockLLM` (boto3 `bedrock-runtime`, Converse API) and `OllamaLLM` (HTTP to `OLLAMA_HOST`). The backend is chosen with `UW_LLM_BACKEND=openai|bedrock|ollama`.
 
 ### 2a. AWS (two task definitions, one image)
 
@@ -145,15 +145,15 @@ ECR ──pull (via ecr.api, ecr.dkr endpoints + S3 gateway)──┐
           │   ┌──────────────────────────┐                            │
           │   │ Fargate task: intake     │──logs──▶ logs endpoint ────┼─▶ CloudWatch Logs
           │   │ SG: no inbound,          │──bedrock──▶ bedrock-runtime│─▶ Bedrock   [bedrock variant]
-          │   │     443 out only         │──secret──▶ secretsmanager ─┼─▶ Secrets Mgr [anthropic variant]
-          │   └──────────────────────────┘──https──▶ NAT (temporary) ─┼─▶ api.anthropic.com [anthropic variant]
+          │   │     443 out only         │──secret──▶ secretsmanager ─┼─▶ Secrets Mgr [openai variant]
+          │   └──────────────────────────┘──https──▶ NAT (temporary) ─┼─▶ api.openai.com [openai variant]
           └───────────────────────────────────────────────────────────┘
 ```
 
 The drawing shows one private subnet. The proposal (D11) is two, in the same AZ, so the Bedrock path never has a default route, even while the NAT exists:
 
-- **Bedrock variant:** runs in `private-bedrock`, whose route table holds the local route and the S3 gateway only, always. No NAT and no secret. Its task role allows `bedrock:InvokeModel` on the `us.anthropic.claude-sonnet-5-5` inference-profile ARN and the model ARN in each of the three regions the profile routes to (§9). Its execution role cannot read the Anthropic secret.
-- **Anthropic variant:** runs in `private-anthropic`, whose route table has a default route to a NAT gateway in a public subnet. That subnet, the NAT, the internet gateway and the `secretsmanager` endpoint all sit behind one Terraform variable (`enable_anthropic_variant`, off by default) and exist **only while that demo runs**. Its own execution role reads one secret (`ANTHROPIC_API_KEY`), and its task role is empty.
+- **Bedrock variant:** runs in `private-bedrock`, whose route table holds the local route and the S3 gateway only, always. No NAT and no secret. Its task role allows `bedrock:InvokeModel` on the `us.openai.gpt-6.2-sol` inference-profile ARN and the model ARN in each of the three regions the profile routes to (§9). Its execution role cannot read the OpenAI secret.
+- **OpenAI variant:** runs in `private-openai`, whose route table has a default route to a NAT gateway in a public subnet. That subnet, the NAT, the internet gateway and the `secretsmanager` endpoint all sit behind one Terraform variable (`enable_openai_variant`, off by default) and exist **only while that demo runs**. Its own execution role reads one secret (`OPENAI_API_KEY`), and its task role is empty.
 
 Interface endpoints are reachable from both subnets, so the second subnet adds no endpoint cost.
 
@@ -166,13 +166,13 @@ Mac (host) ── docker network create --internal uw-airgap
          OLLAMA_HOST=http://ollama:11434
 ```
 
-Note: `--network none` would cut the agent off from Ollama as well. An `--internal` network gives the same proof (no route out) while still letting the two containers talk to each other. The proof is a probe from inside the agent container: `pip install`, `curl https://api.anthropic.com` and DNS resolution of public names must all fail, while `http://ollama:11434/api/tags` succeeds.
+Note: `--network none` would cut the agent off from Ollama as well. An `--internal` network gives the same proof (no route out) while still letting the two containers talk to each other. The proof is a probe from inside the agent container: `pip install`, `curl https://api.openai.com` and DNS resolution of public names must all fail, while `http://ollama:11434/api/tags` succeeds.
 
 ### Trust and cost boundaries
 
 | Boundary | Where | Data crossing | Paid? |
 |---|---|---|---|
-| B1 | Task to `api.anthropic.com` via NAT | Full application text | Yes: tokens + NAT hours/GB |
+| B1 | Task to `api.openai.com` via NAT | Full application text | Yes: tokens + NAT hours/GB |
 | B2 | Task to Bedrock via PrivateLink | Full application text (stays in the AWS region) | Yes: tokens + endpoint hours/GB |
 | B3 | Task to CloudWatch Logs | Logs (redacted, §5) | Yes: ingestion/storage |
 | B4 | Task to Secrets Manager | API key | Yes: per secret/month + API calls |
@@ -202,8 +202,9 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 |---|---|---|
 | Fargate x86 | $0.000011244 per vCPU-second, $0.000001235 per GB-second | [AWS Fargate pricing](https://aws.amazon.com/fargate/pricing/), verified |
 | Fargate ARM | $0.0000089944 per vCPU-second, $0.0000009889 per GB-second | Same, verified |
-| Claude Sonnet 5.5 (Anthropic API) | $2 / M input tokens, $10 / M output tokens | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), verified |
-| Claude Sonnet 5.5 on Bedrock, `us.anthropic.claude-sonnet-5-5` profile | $2.20 / M input tokens, $11 / M output tokens (10% over the API rate) | AWS Price List API, us-east-1 standard rate, read 2026-12-08, verified. The global profile is $2 / $10 and is not used, because it can route outside the US. That the `us.` profile bills at the standard rate and not the global one is read from the rate names; the first Bedrock bill line confirms it |
+| GPT-6.2 Sol (OpenAI API), `gpt-6.2-sol` | $2 / M input tokens, $10 / M output tokens (reasoning tokens bill as output) | [OpenAI model page](https://developers.openai.com/api/docs/models/gpt-6.2-sol), read 2026-12-08, verified |
+| GPT-6.2 Sol on Bedrock, `us.openai.gpt-6.2-sol` profile | $2.20 / M input tokens, $11 / M output tokens (10% over the API rate), up to 272K input tokens | [Bedrock model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html) Geo CRIS row, read 2026-12-08, verified. The global profile is $2 / $10 and is not used, because it can route outside the US. Sold through AWS Marketplace, so the first Bedrock bill line confirms the rate |
+| Claude Sonnet 5.5 (M0 baseline only) | $2 / M input, $10 / M output | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), verified. Kept for the M0 run record; no longer a backend |
 | Interface VPC endpoint | ~$0.01 per endpoint per AZ per hour, $0.01/GB | Per-GB verified ([PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/)). Hourly rate **unverified** |
 | S3 gateway endpoint | Free | [VPC pricing](https://aws.amazon.com/vpc/pricing/), verified |
 | NAT gateway | ~$0.045/hour + $0.045/GB | Verified for us-east-2 only. us-east-1 **unverified** |
@@ -211,12 +212,12 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 | Secrets Manager, ECR storage, CloudWatch Logs | A few cents at this volume | **Unverified**, expected under $0.10 total |
 | Ollama on the Mac | $0 marginal | Hardware and electricity not costed |
 
-### Unit cost per intake run (measured in M0)
+### Unit cost per intake run (estimate until the M1b baseline)
 
-Measured on 2026-12-08: Sonnet 5.5 on the frozen test input (APP-003) used 1,220 input and 145 output tokens (`eval/baseline/app_003_anthropic.json`). The planning estimate was 2,000 in and 800 out ($0.012). The Bedrock figure applies the verified profile rate to the same token counts; it is not yet a measured Bedrock run.
+Measured on 2026-12-08 in M0: Sonnet 5.5 on the frozen test input (APP-003) used 1,220 input and 145 output tokens, $0.0039 per run (`eval/baseline/app_003_anthropic.json`). GPT-6.2 Sol has not been run yet. The estimate below keeps the 1,220 input tokens (same prompt and input) and assumes **700 output tokens**: about 145 visible plus reasoning tokens at `low` effort. GPT-6.2 Sol rejects reasoning effort `none`, so some reasoning spend is unavoidable. M1b replaces these figures with the measured baseline.
 
-- **Tokens (Sonnet 5.5, Anthropic API):** 1,220 × $2/M + 145 × $10/M = $0.00244 + $0.00145 = **$0.0039 per run** (Opus 5.5 would be $0.0078)
-- **Tokens (Sonnet 5.5, Bedrock `us.` profile):** 1,220 × $2.20/M + 145 × $11/M = $0.00268 + $0.00160 = **$0.0043 per run**
+- **Tokens (GPT-6.2 Sol, OpenAI API):** 1,220 × $2/M + 700 × $10/M = $0.00244 + $0.00700 = **~$0.0094 per run**
+- **Tokens (GPT-6.2 Sol, Bedrock `us.` profile):** 1,220 × $2.20/M + 700 × $11/M = $0.00268 + $0.00770 = **~$0.0104 per run**
 - **Fargate (0.25 vCPU, 0.5 GB, billed at the 1-minute minimum):** 0.25 × 60 × $0.000011244 + 0.5 × 60 × $0.000001235 = $0.00017 + $0.00004 = **~$0.0002 per run**
 - **Ollama:** **$0** marginal, but slower (latency is measured in the eval).
 
@@ -225,7 +226,7 @@ Measured on 2026-12-08: Sonnet 5.5 on the frozen test input (APP-003) used 1,220
 | Resource | Count | Per hour | Per day | If forgotten for a month (730 h) |
 |---|---|---|---|---|
 | Interface endpoints (ecr.api, ecr.dkr, logs, bedrock-runtime, secretsmanager), 1 AZ | 5 | $0.05 | $1.20 | $36.50 |
-| NAT gateway + its public IP (Anthropic demo only) | 1 | $0.05 | $1.20 | $36.50 |
+| NAT gateway + its public IP (OpenAI demo only) | 1 | $0.05 | $1.20 | $36.50 |
 
 This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is acceptable for a lab task. Production would use two or more AZs for availability, which doubles endpoint cost.
 
@@ -233,17 +234,17 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 
 | Item | Arithmetic | Estimate |
 |---|---|---|
-| Eval, paid backends | 3 apps × 3 repeats = 9 runs each: 9 × $0.0039 (API) + 9 × $0.0043 (Bedrock) | $0.07 |
-| Dev and debug runs | ~40 runs × $0.0039 | $0.16 |
+| Eval, paid backends | 3 apps × 3 repeats = 9 runs each: 9 × $0.0094 (API) + 9 × $0.0104 (Bedrock) | $0.18 |
+| Dev and debug runs, M1b baseline included | ~45 runs × $0.0094 | $0.42 |
 | Endpoints | ~2 days up × $1.20 | $2.40 |
 | NAT | ~3 hours × $0.05 | $0.15 |
 | Fargate, ECR, logs, secret | | < $0.20 |
-| **Total** | | **~$3.00** |
+| **Total** | | **~$3.30** |
 
 ### Measurement, controls and reporting
-- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 adds the Sonnet 5.5 entry (the baseline run needs it), M3 adds the Ollama model ($0), and M6 adds the Bedrock entry, keyed by the profile id `us.anthropic.claude-sonnet-5-5` at $2.20 / $11 (the id the adapter sends and reports). This keeps the "fail loudly" behaviour.
+- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 added the Sonnet 5.5 entry (the M0 baseline needed it), M1b adds `gpt-6.2-sol` at $2 / $10, M3 adds the Ollama model ($0), and M6 adds the Bedrock entry, keyed by the profile id `us.openai.gpt-6.2-sol` at $2.20 / $11 (the id the adapter sends and reports). Output tokens include reasoning tokens, so the adapter reports the total output count the API bills. This keeps the "fail loudly" behaviour.
 - **Naming and tagging (shared account, D13):** the AWS account is shared with the other cohort teams. Every named resource starts with the prefix `cohort2-teamjulian-underwriting`, written once as a Terraform local. All Terraform resources carry `Cohort=cohort2`, `Team=teamjulian`, `Project=underwriting`, plus `owner=<name>` and `env=lab`, through the provider's `default_tags`. The prefix is how we tell our resources from another team's, and no command of ours touches a resource outside it. Cost Explorer can filter on the tags only if the cohort admin has activated them as cost-allocation tags (not yet confirmed).
-- **Controls:** an AWS Budget of **$10/month** with email alerts at 50% and 100% (amount to be confirmed, §14). An Anthropic Console spend limit on the key. The eval harness refuses to start if its projected cost is over a `--max-cost-usd` flag (default $1).
+- **Controls:** an AWS Budget of **$10/month** with email alerts at 50% and 100% (amount to be confirmed, §14). An OpenAI project budget limit on the key's project. The eval harness refuses to start if its projected cost is over a `--max-cost-usd` flag (default $1).
 - **CI cost:** CI never calls a paid model. Slow tests (`-m slow`) run only locally.
 - **Reporting:** the eval writes `eval/results.csv` and a Markdown table with cost, latency and accuracy per backend. That table goes straight into deliverable item 8.
 
@@ -253,7 +254,7 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 - **Correlation:** every line carries `run_id` and `trace_id`.
 - **Per stage:** `input_loaded` (file, sha256, field count), `validation_ok|failed`, `llm_request` (backend, model, prompt_version), `llm_response` (tokens, latency_ms, cost_usd, attempt), `output_validated`, `run_complete` (status, total_ms).
 - **Never logged:** API keys or secrets; national IDs; full prompt or response bodies at INFO. Prompt and response bodies may appear only at DEBUG, only locally, and only after redaction.
-- **PII redaction (scope item 5, built in M2):** `observability/redaction.py`. The CLI installs one stdout handler on the root logger and attaches the redaction filter to every root handler. It goes on the handlers, not the root logger itself, because Python runs a logger's filters only for records logged on that logger; records from `anthropic` or `httpx` loggers propagate to root's handlers and would skip a filter on root.
+- **PII redaction (scope item 5, built in M2):** `observability/redaction.py`. The CLI installs one stdout handler on the root logger and attaches the redaction filter to every root handler. It goes on the handlers, not the root logger itself, because Python runs a logger's filters only for records logged on that logger; records from `openai` or `httpx` loggers propagate to root's handlers and would skip a filter on root.
   1. Field-based: these keys are replaced with `"[REDACTED]"` before serialisation, wherever they appear (Julian decided 2026-12-08, M0):
      - `RawApplication`: `submitted_text` (it holds the name, date of birth and street address), and the `form_fields` keys `national_id` and `email`.
      - `ApplicantProfile`: `full_name`, `date_of_birth`, `national_id` and `property_postcode`.
@@ -310,14 +311,14 @@ The per-milestone test-first backlogs are in §13.
 
 **Evaluation design**
 - **Fixed set:** the 3 Week 8 apps. Expected profiles are hand-labelled in M0, before any backend is compared. Reason: labelling after seeing outputs biases the labels toward whichever model we saw first.
-- **Baseline:** `AnthropicLLM` with Sonnet 5.5, run locally (outside any container) in M0.
+- **Baseline:** `OpenAILLM` with GPT-6.2 Sol, run locally (outside any container) in M1b, on the same frozen input and expected profiles as M0. The M0 Sonnet 5.5 run stays in `eval/baseline/` as a record but is not compared in the eval.
 - **Scoring:** per-field exact match for categorical and numeric fields; normalised match for strings. The score also checks what must **not** appear: invented fields, a national ID copied into the profile when not expected, or values not present in the input (hallucination check).
-- **One variable at a time:** the Bedrock comparison uses the same model family and prompt as the API baseline, so only the hosting path changes. The Ollama comparison changes the model, and we report it as such.
+- **One variable at a time:** the Bedrock comparison uses the same model (GPT-6.2 Sol) and prompt as the API baseline, so only the hosting path changes. The Ollama comparison changes the model, and we report it as such.
 - **Not covered:** 3 synthetic apps cannot show statistical significance. Results show the size of the gap, not a rigorous ranking. Adversarial inputs and very long applications are not tested.
 
 ## 9. Security
 
-- **Secrets:** `ANTHROPIC_API_KEY` lives in AWS Secrets Manager for the AWS run and in the local `.env` for local runs. `.dockerignore` excludes `.env`, `.git` and `runs/`. A CI step asserts that `.env` is not in the built image. Keys never appear in logs, screenshots or the PDF. Any key that is exposed is rotated in the Anthropic Console.
+- **Secrets:** `OPENAI_API_KEY` lives in AWS Secrets Manager for the AWS run and in the local `.env` for local runs. `.dockerignore` excludes `.env`, `.git` and `runs/`. A CI step asserts that `.env` is not in the built image. Keys never appear in logs, screenshots or the PDF. Any key that is exposed is rotated in the OpenAI dashboard. The Bedrock variant needs no key: it calls Bedrock with the task role (SigV4), not with a Bedrock API key.
 - **IAM (scope item 1 and rubric item 1).** Four roles: an execution role and a task role for each variant (D11). Each has a justification table in the deliverable doc:
 
   | Role | Permission | Resource | Why needed |
@@ -325,15 +326,17 @@ The per-milestone test-first backlogs are in §13.
   | Execution role, both variants | `ecr:GetAuthorizationToken` | `*` (AWS does not support resource scoping for this action) | Get a token to pull the image |
   | Execution role, both variants | `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchCheckLayerAvailability` | This one repository ARN | Pull this image's layers, and nothing else |
   | Execution role, both variants | `logs:CreateLogStream`, `logs:PutLogEvents` | Log streams of the one log group: `...:log-group:/cohort2-teamjulian-underwriting/intake:log-stream:*` | Ship container stdout. `PutLogEvents` acts on a log stream, and the `awslogs` driver names each stream after the task id, so the stream part cannot be written in advance. The group part is exact. The log group is created by Terraform, so `CreateLogGroup` is not granted |
-  | Execution role, anthropic variant only | `secretsmanager:GetSecretValue` | One secret ARN | Inject `ANTHROPIC_API_KEY` at start-up, so it is never baked into the image |
-  | Execution role, bedrock variant | nothing more | | A separate role, so a Bedrock task cannot read the Anthropic secret |
-  | Task role, anthropic variant | none | | The app calls no AWS APIs. An empty role shows that |
-  | Task role, bedrock variant | `bedrock:InvokeModel` | Four ARNs: the `us.anthropic.claude-sonnet-5-5` inference-profile ARN in us-east-1, and the `anthropic.claude-sonnet-5-5` foundation-model ARN in us-east-1, us-east-2 and us-west-2 | The only AWS call the agent makes. Bedrock lists the model as callable through an inference profile only, and IAM checks both the profile and the model in whichever region the profile routes the call to |
+  | Execution role, openai variant only | `secretsmanager:GetSecretValue` | One secret ARN | Inject `OPENAI_API_KEY` at start-up, so it is never baked into the image |
+  | Execution role, bedrock variant | nothing more | | A separate role, so a Bedrock task cannot read the OpenAI secret |
+  | Task role, openai variant | none | | The app calls no AWS APIs. An empty role shows that |
+  | Task role, bedrock variant | `bedrock:InvokeModel` | Four ARNs: the `us.openai.gpt-6.2-sol` inference-profile ARN in us-east-1, and the `openai.gpt-6.2-sol` foundation-model ARN in us-east-1, us-east-2 and us-west-2 | The only AWS call the agent makes. On `bedrock-runtime`, Bedrock serves the model through the `us.` or `global.` profile only (no in-region calls), and IAM checks both the profile and the model in whichever region the profile routes the call to. The `us.` profile from us-east-1 routes to us-east-1, us-east-2 and us-west-2 (model card) |
+
+  **Marketplace subscription.** GPT-6.2 Sol is a third-party model sold through AWS Marketplace. Niraj accepts the subscription once from the Bedrock console under his own role before the first task runs, so the task role needs no `aws-marketplace:*` permission. If the first invoke still fails with `AccessDeniedException`, CloudTrail shows which action or ARN was missing (§11).
 
   **Wildcards (D10).** Two Resource wildcards are allowed and no others: `*` for `ecr:GetAuthorizationToken`, and the `:log-stream:*` suffix on the one log group. A unit test holds the allowed set, so a third wildcard fails the build. The log-stream ARN shape is taken from the AWS ARN format and is first proven by the first Fargate run.
 
   Not using the AWS managed `AmazonECSTaskExecutionRolePolicy`, because it grants ECR pull and log writes on `*`. A trust policy with `aws:SourceAccount` condition limits each role to ECS tasks in this account. The account is shared, so this condition does not separate us from the other teams; the prefix on role names and the exact resource ARNs do. No human credentials are used by the task.
-- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-anthropic` has a NAT route and exists only for the anthropic demo. Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the anthropic variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the same four ARNs as the Bedrock task role.
+- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-openai` has a NAT route and exists only for the openai demo. Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the openai variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the same four ARNs as the Bedrock task role.
 - **Container:** pinned `python:3.12-slim` base by digest, non-root user, read-only root filesystem, no shell tools added.
 - **Dependencies:** pinned exactly in `pyproject.toml`; `pip-audit` in CI; ECR scan-on-push enabled.
 - **Sensitive data:** synthetic only. Redaction (§5) still applies, because the lab is practice for real regulated data.
@@ -346,7 +349,7 @@ The per-milestone test-first backlogs are in §13.
 - **Release to AWS:** local `docker buildx build --platform linux/amd64` (or arm64, §14), tag with the git SHA, push to ECR, `terraform apply` with the new image digest, then `aws ecs run-task`. Terminal output is captured for deliverable item 2.
 - **AWS profiles (D14):** Niraj signs in through IAM Identity Center with two roles. Power User (`cohort2-power`) is for everyday and read-only work: `docker push`, Bedrock `slow` and eval runs, Logs queries. Admin (`cohort2-admin`) is used only for `terraform apply`, `terraform destroy` and `aws ecs run-task`, because those create or pass IAM roles, and only on Niraj's explicit go-ahead each time. There is no default profile, so a command without `--profile` fails instead of running under the wrong role.
 - **Rollback:** re-run the task definition revision pinned to the previous digest. Tags are immutable in ECR, so a digest cannot change under us.
-- **Teardown (scope item 4):** `terraform destroy` removes everything, including the ECR repo (`force_delete = true`) and the secret (`recovery_window_in_days = 0`). The NAT gateway lives in its own Terraform module behind a variable, so it can be destroyed on its own right after the anthropic demo. The next day, check the Billing console for leftovers.
+- **Teardown (scope item 4):** `terraform destroy` removes everything, including the ECR repo (`force_delete = true`) and the secret (`recovery_window_in_days = 0`). The NAT gateway lives in its own Terraform module behind a variable, so it can be destroyed on its own right after the openai demo. The next day, check the Billing console for leftovers.
 
 ## 11. Operations
 
@@ -358,7 +361,7 @@ The per-milestone test-first backlogs are in §13.
 |---|---|---|---|
 | Task stuck in `PENDING`, then `CannotPullContainerError` | Missing ecr.dkr, ecr.api or S3 gateway endpoint, or SG blocks 443 | Task "stopped reason"; endpoint SG rules | Add the endpoint or rule |
 | `ResourceInitializationError` (secrets) | Missing secretsmanager endpoint, or execution role lacks the secret ARN | Stopped reason | Fix the endpoint or policy |
-| `AccessDeniedException` from Bedrock | Model access not enabled, or ARN is a model ARN when an inference profile is required | CloudTrail event; Bedrock console model access | Enable access, update ARNs |
+| `AccessDeniedException` from Bedrock | Marketplace subscription for GPT-6.2 Sol not accepted, or ARN is a model ARN when an inference profile is required | CloudTrail event; Bedrock console model access | Accept the subscription, update ARNs |
 | Task exits 1 with validation error | Model returned invalid JSON | `llm_response` and `output_validated` logs | Check retry count; compare with the eval |
 | Ollama run very slow | Docker on macOS cannot use the Apple GPU, so the model runs on CPU | Latency in spans | Expected; document it. Native Ollama for a speed comparison |
 | Agent container can reach the internet | Network created without `--internal` | `docker network inspect uw-airgap` | Recreate the network |
@@ -369,9 +372,12 @@ The per-milestone test-first backlogs are in §13.
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Bedrock Sonnet 5.5 needs a cross-region inference profile | Confirmed 2026-12-08 (the account lists the model as inference-profile only) | Medium: IAM and the endpoint policy list four ARNs, not one (§9); the regional profile costs 10% more than the API (§4) | Document why the four ARNs are still least privilege. Still unproven until the first invoke: that no account policy blocks Bedrock in us-east-2 or us-west-2, where the profile can route |
+| Bedrock GPT-6.2 Sol needs a cross-region inference profile | Confirmed 2026-12-08 from the model card (no in-region calls on `bedrock-runtime`) | Medium: IAM and the endpoint policy list four ARNs, not one (§9); the regional profile costs 10% more than the API (§4) | Document why the four ARNs are still least privilege. Still unproven until the first invoke: that no account policy blocks Bedrock in us-east-2 or us-west-2, where the profile can route |
 | Another team's resources are changed or deleted by our commands (shared account) | Low | High | Prefix on every name, with a fast test that every resource name starts with it; no cleanup command outside the prefix; Admin role only for the three commands in §10 |
 | Bedrock model access not approved in time | Low | Medium | Request access in M0, not M6 |
+| GPT-6.2 Sol is not listed in Niraj's account (only some OpenAI models are) | Medium, until Niraj checks | Medium | Niraj checks that `us.openai.gpt-6.2-sol` appears in the Bedrock console before M1b starts. If it does not, pick the closest OpenAI model listed there for both backends and redo the price rows (§4, D15) |
+| GPT-6.2 Sol spends more output tokens than planned (reasoning) | Medium | Low | Reasoning effort `low`; M1b measures the real count and updates §4; the eval's `--max-cost-usd` guard still applies |
+| Changing the external API model after M0 to M2 merged | Certain (decided 2026-12-08) | Low | M1b swaps one adapter behind the existing `LLMClient` port and `cli.BACKENDS` table. Agent logic, expected profiles, redaction and frozen inputs are unchanged |
 | Julian's air-gap proof (M4) and CI image step wait on Niraj's Dockerfile (M5) | Medium | Medium | Niraj does the Dockerfile first in M5, right after the shared foundation |
 | Bedrock leg of the eval needs AWS access Julian doesn't hold | Medium | Low | The harness is backend-agnostic; Niraj runs the Bedrock leg and commits the results file |
 | Infrastructure left running | Medium | Low–Medium (~$1.20/day per group) | Teardown step in each milestone's done-definition; Budget alert |
@@ -397,11 +403,12 @@ Rubric-critical milestones are marked **(R)**. After the shared foundation (M0 t
 | M0 | Julian + Niraj | Vendor the intake slice of `underwriting` from Julian's local Week 8 project (no other agents, mock sources or their models and ports); intake runs locally on the test input; Sonnet 5.5 baseline; expected profiles labelled; test input frozen; request Bedrock model access | Base (R) | | |
 | M1 | Julian + Niraj | Swap layer: `UW_LLM_BACKEND` selection in `build_llm`, model ID from config (Sonnet 5.5 default; its price entry landed in M0) | Base (R) | | M0 |
 | M2 | Julian + Niraj | PII redaction log filter | Extra 5 | | M0 |
+| M1b | Julian + Niraj | `OpenAILLM` adapter replaces `AnthropicLLM` (removed, with the `anthropic` dependency); `openai` becomes the default backend with `gpt-6.2-sol`; price entry; GPT-6.2 Sol baseline on the frozen input; `.env.example`, README and `CLAUDE.md` updated (D15) | Base (R) | | M1, M2 |
 | M3 | Julian | `OllamaLLM` adapter; native on-prem run (GitHub Actions CI for lint, types and fast tests already runs from `.github/workflows/ci.yml`) | Base (R) | 5, 6 | M1 |
 | M4 | Julian | Air-gap proof on internal Docker network; CI image checks | Extra 3, extra 6 | 5 (extended), 6 | M3, Dockerfile from M5 |
-| M5 | Niraj | Dockerfile and image checks first; then Terraform IAM (`terraform apply -target=module.iam`, confirm and screenshot); then VPC, SG, endpoints, ECR, task definitions; ECR push; anthropic-variant run on Fargate | Base (R), extra 4 | 1, 2, 3, 4 | M1, M2 |
+| M5 | Niraj | Dockerfile and image checks first; then Terraform IAM (`terraform apply -target=module.iam`, confirm and screenshot); then VPC, SG, endpoints, ECR, task definitions; ECR push; openai-variant run on Fargate | Base (R), extra 4 | 1, 2, 3, 4 | M1b, M2 |
 | M6 | Niraj | `BedrockLLM` adapter; bedrock-variant run with no NAT; Bedrock leg of the eval | Extra 1 | 1, 3 (updated) | M5 |
-| M7 | Julian | Eval harness across all three apps and backends; results table; comparison draft | Extra 2 | 8 | M3, M6 (Bedrock results) |
+| M7 | Julian | Eval harness across all three apps and backends; results table; comparison draft | Extra 2 | 8 | M1b, M3, M6 (Bedrock results) |
 | M8 | Julian + Niraj | `DEPLOYMENT.md` (each writes their own half), recommendation written together, PDF assembled; `terraform destroy` (Niraj) | Base (R) | 7, 8 | M4, M6, M7 |
 
 PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredacted log is ever shipped. IAM is applied and checked before any compute exists, as the lab's suggested approach asks.
@@ -436,10 +443,10 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 **M1 (shared)**
 - `build_llm_with_unknown_backend_raises_value_error`
 - `build_llm_with_backend_env_unset_defaults_to_anthropic`
-- `build_llm_with_model_env_unset_uses_sonnet_5_5`
+- `build_llm_with_model_env_unset_uses_sonnet_5_5` (default moves to GPT-6.2 Sol in M1b)
 - `pricing_for_sonnet_5_5_returns_configured_price`: landed in M0 as `test_call_cost_usd_sonnet_matches_published_rates`
 - `test_only_the_anthropic_adapter_imports_the_anthropic_sdk` (architecture test, exact allowed set in `SDK_OWNERS`)
-- Shape for M3 and M6: `build_llm(env, timeout_seconds, backends)` looks up `UW_LLM_BACKEND` in the `cli.BACKENDS` table. Each new adapter adds one entry, a builder taking `(model, timeout_seconds, env)`, and M6 adds a `boto3` row to `SDK_OWNERS`.
+- Shape for M3 and M6: `build_llm(env, timeout_seconds, backends)` looks up `UW_LLM_BACKEND` in the `cli.BACKENDS` table. Each new adapter adds one entry, a builder taking `(model, timeout_seconds, env)`, and M6 adds a `boto3` row to `SDK_OWNERS`. M1b replaces the `anthropic` row with an `openai` row.
 
 **M2 (shared)**
 - `redact_with_national_id_field_replaces_value`
@@ -450,6 +457,18 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `redact_does_not_mutate_input_record`
 - `filter_when_redaction_raises_drops_line`
 - `redact_with_empty_message_returns_empty`
+
+**M1b (shared)**
+- `openai_complete_maps_request_to_responses_payload` (model, instructions, input, `reasoning.effort=low`, `max_output_tokens`)
+- `openai_complete_parses_response_into_llm_response` (text and token counts, reasoning tokens counted as output)
+- `openai_complete_with_rate_limit_error_raises_transient_error`
+- `openai_complete_with_authentication_error_raises_permanent_error`
+- `pricing_for_gpt_6_2_sol_returns_configured_price`
+- `build_llm_with_backend_env_unset_defaults_to_openai`
+- `build_llm_with_model_env_unset_uses_gpt_6_2_sol`
+- `test_only_the_openai_adapter_imports_the_openai_sdk` (replaces the anthropic `SDK_OWNERS` row; `openai` stays in `FORBIDDEN_IN_CORE`)
+- Isolation guard: fast tests cannot see `OPENAI_*` variables, as already holds for `ANTHROPIC_*`
+- `test_real_openai_complete_returns_text` (slow), then the paid baseline run recorded in `eval/baseline/`
 
 **M3 (Julian)**
 - `ollama_complete_maps_request_to_chat_payload`
@@ -472,7 +491,7 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `execution_policy_actions_equal_expected_set`
 - `execution_policy_resource_wildcards_equal_allowed_exceptions` (the two in §9, D10)
 - `execution_role_bedrock_variant_cannot_read_secret`
-- `task_role_anthropic_variant_has_no_statements`
+- `task_role_openai_variant_has_no_statements`
 - `security_group_has_no_ingress_rules`
 - `bedrock_route_table_has_no_default_route`
 - `all_resources_have_cohort_team_project_tags`
@@ -480,7 +499,7 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - (infra) `terraform validate` passes
 
 **M6 (Niraj)**
-- `bedrock_complete_maps_request_to_converse_payload`
+- `bedrock_complete_maps_request_to_converse_payload` (model id `us.openai.gpt-6.2-sol`)
 - `bedrock_complete_parses_converse_response`
 - `bedrock_complete_with_throttling_error_retries_then_raises`
 - `bedrock_complete_with_access_denied_raises_without_retry`
@@ -501,13 +520,13 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 
 ## 14. Open decisions
 
-Only Julian and Niraj can make these. A recommendation is given for each. Decided so far: Julian's local Week 8 code, intake agent only, Sonnet 5.5 for both cloud backends, Julian on-prem / Niraj AWS.
+Only Julian and Niraj can make these. A recommendation is given for each. Decided so far: Julian's local Week 8 code, intake agent only, GPT-6.2 Sol for both cloud backends (D15; was Sonnet 5.5 until 2026-12-08), Julian on-prem / Niraj AWS.
 
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
-| D2 | How Week 8 code gets into this repo | Vendor a copy / git submodule / pip install from git | **Vendor a copy** of the intake slice of the `underwriting` package from Julian's local Week 8 project (never its `.env`): the intake agent, its prompt, the `LLMClient` port, the Anthropic adapter, observability and retry. The other agents and mock sources stay out. Docker build and the air-gap demo then need no network fetch, which is the point of the air-gap section |
+| D2 | How Week 8 code gets into this repo | Vendor a copy / git submodule / pip install from git | **Vendor a copy** of the intake slice of the `underwriting` package from Julian's local Week 8 project (never its `.env`): the intake agent, its prompt, the `LLMClient` port, the Anthropic adapter (replaced by `OpenAILLM` in M1b), observability and retry. The other agents and mock sources stay out. Docker build and the air-gap demo then need no network fetch, which is the point of the air-gap section |
 | D3 | IaC tool (Niraj) | Terraform / CloudFormation | **Terraform**, if Niraj has used it: `plan` output makes good screenshots and `destroy` is reliable. CloudFormation if you prefer to stay AWS-only with no extra install |
-| D4 | Keep the Anthropic-API variant on AWS? | Keep both variants / Bedrock only on AWS | **Keep both**: it needs a temporary NAT (~$0.15) but gives the three-way comparison you asked for, and shows the secret-injection pattern |
+| D4 | Keep the external-API (OpenAI) variant on AWS? | Keep both variants / Bedrock only on AWS | **Keep both**: it needs a temporary NAT (~$0.15) but gives the three-way comparison you asked for, and shows the secret-injection pattern |
 | D6 | Test input for the PDF | app_001 / app_002 / app_003 | **app_003_borderline**: a borderline case is where model quality differences show most |
 | D7 | CPU architecture | amd64 / arm64 (Graviton, ~20% cheaper) | **arm64**: matches Apple Silicon Macs so no cross-build emulation (check Niraj's machine), and is cheaper. Cost difference is cents either way |
 | D8 | Budget cap (Niraj's AWS account) | $5 / $10 / other | **$10** with alerts at $5 and $10 |
@@ -520,10 +539,16 @@ The text above already reads as if these are agreed, so the PR that adds them is
 | # | Decision | Options | Recommendation |
 |---|---|---|---|
 | D10 | CloudWatch log-stream wildcard | Keep "no `*` except `ecr:GetAuthorizationToken`" and fail to ship logs / allow one more named exception / use the managed execution policy | **One more named exception**: `:log-stream:*` on the one log group. `PutLogEvents` acts on a stream, and stream names carry the task id. `CLAUDE.md` and S4 name both exceptions, and a test holds the exact set |
-| D11 | Execution roles and private subnets | One of each (as the diagram shows) / two of each | **Two execution roles**, so the Bedrock variant cannot read the Anthropic secret. **Two private subnets**, so the Bedrock path has no default route even while the NAT is up, and one variable removes everything internet-facing. Cost: none (roles are free; endpoints serve both subnets) |
-| D12 | Bedrock model id and price | Bare model id (not callable) / `us.` profile / `global.` profile | **`us.anthropic.claude-sonnet-5-5`** at $2.20 / $11 per million tokens. It keeps data in the US. The global profile is 10% cheaper ($2 / $10) but can route anywhere, which weakens the residency argument in the write-up. Effect on the eval: Bedrock and the API are the same model at different prices, so the cost column differs by 10% with no quality reason |
+| D11 | Execution roles and private subnets | One of each (as the diagram shows) / two of each | **Two execution roles**, so the Bedrock variant cannot read the OpenAI secret. **Two private subnets**, so the Bedrock path has no default route even while the NAT is up, and one variable removes everything internet-facing. Cost: none (roles are free; endpoints serve both subnets) |
+| D12 | Bedrock model id and price | Bare model id (not callable) / `us.` profile / `global.` profile | **`us.openai.gpt-6.2-sol`** at $2.20 / $11 per million tokens (was `us.anthropic.claude-sonnet-5-5` at the same rates before D15). It keeps data in the US. The global profile is 10% cheaper ($2 / $10) but can route anywhere, which weakens the residency argument in the write-up. Effect on the eval: Bedrock and the API are the same model at different prices, so the cost column differs by 10% with no quality reason |
 | D13 | Shared-account naming | No convention / prefix and tags | **Prefix `cohort2-teamjulian-underwriting`** on every named resource, and tags `Cohort=cohort2`, `Team=teamjulian`, `Project=underwriting`. The log group becomes `/cohort2-teamjulian-underwriting/intake`. This replaces `project=week9-agent-deploy` |
 | D14 | Which AWS role runs what | Admin for everything / Power User by default, Admin for three commands | **Power User by default; Admin only for `terraform apply`, `terraform destroy` and `aws ecs run-task`**, each on Niraj's go-ahead (§10). That Power User cannot create or pass IAM roles is how the AWS managed policy works; the permission set in this account has not been read yet. Open: `terraform plan` reads IAM roles once they exist, which Power User may not allow; if so, plan joins the Admin list |
+
+### Decided 2026-12-08: OpenAI models on both cloud backends
+
+| # | Decision | Options | Decision |
+|---|---|---|---|
+| D15 | Model for the external API and Bedrock, now that only OpenAI models are available on Bedrock in Niraj's account | Change only Bedrock / replace Sonnet everywhere | **Replace Sonnet everywhere (Julian).** Both cloud backends run **GPT-6.2 Sol**: `gpt-6.2-sol` on the OpenAI API ($2 / $10) and `us.openai.gpt-6.2-sol` on Bedrock ($2.20 / $11). Same model on both paths keeps the eval's one-variable rule. Bedrock is called with boto3 Converse over the existing `bedrock-runtime` endpoint, so IAM, the endpoint list and the four-ARN shape are unchanged. Not chosen: `gpt-oss-120b` on Bedrock ($0.15 / $0.60, in-region, one ARN), because it is not on the OpenAI API, so the API and Bedrock would compare two models; and the cheaper GPT-6 Luna ($0.10 / $0.50), which drops a tier from the Sonnet-class choice |
 
 Not changed here and still open with the cohort admin, because the account is shared: who owns the budget alarm (§4, §7, D8 assume Niraj's own account), whether the tags are activated for cost allocation, and whether a permissions boundary applies to roles we create.
 
@@ -554,7 +579,7 @@ Audit of this plan against each rubric line. "Covered" means the plan names the 
 | 1 | IAM role and policy | IAM console: both execution roles and both task roles, with policy JSON expanded and trust policy | M5 (after `-target=module.iam`), updated in M6 | Niraj |
 | 2 | Build, push, deploy | One terminal: `docker buildx build`, `docker push` (digest shown), `terraform apply` summary, `aws ecs run-task`, `aws ecs describe-tasks` with role ARNs and `lastStatus` | M5 | Niraj |
 | 3 | AWS run output | CloudWatch log stream for the task: `input_sha256`, the `ApplicantProfile`, `run_complete` exit 0, cost line; one run per AWS variant | M5, M6 | Niraj |
-| 4 | Networking config | VPC console: the `private-bedrock` subnet and its route table (local + S3 gateway only); the `private-anthropic` subnet's route table while the NAT is up; task SG (no inbound, 443 out); endpoint list; NAT shown as temporary for the anthropic variant | M5 | Niraj |
+| 4 | Networking config | VPC console: the `private-bedrock` subnet and its route table (local + S3 gateway only); the `private-openai` subnet's route table while the NAT is up; task SG (no inbound, 443 out); endpoint list; NAT shown as temporary for the openai variant | M5 | Niraj |
 | 5 | Ollama setup and modified code | `ollama --version`, `ollama list` showing `llama3.2:3b`; `docker network inspect uw-airgap` showing `Internal: true`; the `OllamaLLM` adapter and the `build_llm` change | M3, M4 | Julian |
 | 6 | On-prem run output | Terminal: same `input_sha256`, the `ApplicantProfile`, air-gap probe output (external fails, Ollama OK) | M4 | Julian |
 | 7 | Deployment doc | `docs/DEPLOYMENT.md` exported, following the outline below | M8 | Both |
@@ -568,7 +593,7 @@ Before export, check every screenshot for keys, account IDs you would rather mas
 - **B. Networking.** Why a private subnet (the task needs no inbound traffic); why no inbound SG rules; why VPC endpoints instead of NAT for AWS services; why the NAT exists only for the external-API variant; why one AZ for the lab and what production would change.
 - **C. What changed architecturally between AWS and on-prem.** The agent logic and `LLMClient` port stay the same. Changes: where the model lives (external API or Bedrock, versus a local Ollama container); identity (IAM roles versus no cloud identity at all); secrets (Secrets Manager versus none needed); network path (PrivateLink or NAT versus an internal Docker network); logs (CloudWatch versus local files); packaging (pull from ECR versus a pre-staged image tarball).
 - **D. Air-gap considerations and why clients need on-prem.** What an air gap breaks that this course relies on: external LLM APIs, pulling base images, `pip install`. How each was handled here (pre-staged image, vendored code, pre-loaded model). Ollama for development versus vLLM on server hardware for production. Why regulated clients (insurance, banking) require on-prem: data residency, regulation or contract, and security policy that rules out an external API regardless of model quality.
-- **E. Comparison and recommendation.** Cost, complexity and output quality from the eval. Recommendation for a client with strict data residency: on-prem, with vLLM and a larger open-weight model for production. Note that Bedrock in the client's region can satisfy residency rules that only require data to stay in a region, so the answer depends on whether the rule is "in region" or "inside our own boundary". Recommendation for a client without such rules: Bedrock or the external API, for model quality and lower operations effort.
+- **E. Comparison and recommendation.** Cost, complexity and output quality from the eval. Recommendation for a client with strict data residency: on-prem, with vLLM and a larger open-weight model for production. Note that Bedrock in the client's region can satisfy residency rules that only require data to stay in a region, so the answer depends on whether the rule is "in region" or "inside our own boundary". Recommendation for a client without such rules: Bedrock or the external API, for model quality and lower operations effort. Note that the same GPT-6.2 Sol is reachable both ways, so the choice between them is about the network path, identity and data handling, not the model.
 
 ## Rubric checklist (100 pts)
 

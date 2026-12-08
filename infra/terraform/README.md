@@ -14,7 +14,7 @@ infra/terraform/
     ├── endpoints/  # ecr.api, ecr.dkr, logs, secretsmanager, bedrock-runtime + S3 gateway
     ├── ecr/        # immutable tags, scan on push, force_delete
     ├── ecs/        # cluster, log group /week9/intake (7 days), task definitions per variant
-    └── nat/        # temporary NAT for the anthropic variant, behind a variable
+    └── nat/        # temporary NAT for the openai variant, behind a variable
 ```
 
 Every resource carries `project=week9-agent-deploy`, `owner=<name>`, `env=lab`. State stays local to Niraj (`*.tfstate` is gitignored). Run `terraform destroy` at the end of each milestone that does not need the infrastructure.
