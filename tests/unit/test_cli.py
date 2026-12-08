@@ -2,6 +2,7 @@
 
 import io
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ from underwriting.cli import (
     EXIT_OK,
     EXIT_PERMANENT_FAILURE,
     EXIT_TRANSIENT_FAILURE,
+    LLMBuilder,
+    build_llm,
     load_application,
     main,
     run_intake,
@@ -89,6 +92,76 @@ def test_run_intake_timeout_returns_transient_exit_code() -> None:
     assert run_intake(APPLICATION, llm, io.StringIO()) == EXIT_TRANSIENT_FAILURE
 
 
+# ---------- build_llm: backend and model come from config ----------
+class RecordingBuilder:
+    """A backend builder that records what it was asked to build and returns a fake."""
+
+    def __init__(self) -> None:
+        self.llm = ScriptedLLM([])
+        self.calls: list[tuple[str, float]] = []
+
+    def __call__(self, model: str, timeout_seconds: float, env: Mapping[str, str]) -> LLMClient:
+        self.calls.append((model, timeout_seconds))
+        return self.llm
+
+
+def _backends(**builders: RecordingBuilder) -> dict[str, LLMBuilder]:
+    return dict(builders)
+
+
+def test_build_llm_with_unknown_backend_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="UW_LLM_BACKEND"):
+        build_llm({"UW_LLM_BACKEND": "gemini"}, backends=_backends(anthropic=RecordingBuilder()))
+
+
+def test_build_llm_with_backend_env_unset_defaults_to_anthropic() -> None:
+    anthropic = RecordingBuilder()
+
+    llm = build_llm({}, backends=_backends(anthropic=anthropic, ollama=RecordingBuilder()))
+
+    assert llm is anthropic.llm
+
+
+def test_build_llm_with_backend_env_set_uses_that_backend() -> None:
+    ollama = RecordingBuilder()
+
+    llm = build_llm(
+        {"UW_LLM_BACKEND": "ollama"},
+        backends=_backends(anthropic=RecordingBuilder(), ollama=ollama),
+    )
+
+    assert llm is ollama.llm
+
+
+def test_build_llm_with_model_env_unset_uses_sonnet_5_5() -> None:
+    anthropic = RecordingBuilder()
+
+    build_llm({}, backends=_backends(anthropic=anthropic))
+
+    assert anthropic.calls == [("claude-sonnet-5-5", 60.0)]
+
+
+def test_build_llm_with_model_env_set_passes_that_model() -> None:
+    anthropic = RecordingBuilder()
+
+    build_llm({"UNDERWRITING_MODEL": "claude-haiku-5-5"}, backends=_backends(anthropic=anthropic))
+
+    assert anthropic.calls == [("claude-haiku-5-5", 60.0)]
+
+
+def test_build_llm_passes_request_timeout_to_backend() -> None:
+    anthropic = RecordingBuilder()
+
+    build_llm({}, timeout_seconds=0.001, backends=_backends(anthropic=anthropic))
+
+    assert anthropic.calls == [("claude-sonnet-5-5", 0.001)]
+
+
+def test_build_llm_default_backends_offer_only_anthropic_until_adapters_land() -> None:
+    with pytest.raises(ValueError, match=r"available: anthropic$"):
+        build_llm({"UW_LLM_BACKEND": "gemini"})
+
+
 # ---------- main ----------
 def test_main_run_intake_step_uses_injected_llm(tmp_path: Path) -> None:
     argv = ["run", "--step", "intake", str(_write_application(tmp_path))]
@@ -96,9 +169,8 @@ def test_main_run_intake_step_uses_injected_llm(tmp_path: Path) -> None:
     assert (
         main(
             argv,
-            llm_factory=lambda _model, _timeout: ScriptedLLM([EXTRACTION]),
+            llm_factory=lambda _timeout: ScriptedLLM([EXTRACTION]),
             out=io.StringIO(),
-            default_model=lambda: FAKE_MODEL,
         )
         == EXIT_OK
     )
@@ -106,22 +178,21 @@ def test_main_run_intake_step_uses_injected_llm(tmp_path: Path) -> None:
 
 def test_main_without_command_exits_with_usage_error() -> None:
     with pytest.raises(SystemExit):
-        main([], llm_factory=lambda _model, _timeout: ScriptedLLM([]), out=io.StringIO())
+        main([], llm_factory=lambda _timeout: ScriptedLLM([]), out=io.StringIO())
 
 
 # ---------- request timeout: a hung call must not block the case ----------
 def _timeouts_passed(tmp_path: Path, *flags: str) -> list[float]:
     seen: list[float] = []
 
-    def factory(model: str, timeout: float) -> LLMClient:
+    def factory(timeout: float) -> LLMClient:
         seen.append(timeout)
-        return ScriptedLLM([EXTRACTION], model=model)
+        return ScriptedLLM([EXTRACTION], model=FAKE_MODEL)
 
     main(
         ["run", *flags, str(_write_application(tmp_path))],
         llm_factory=factory,
         out=io.StringIO(),
-        default_model=lambda: FAKE_MODEL,
     )
     return seen
 

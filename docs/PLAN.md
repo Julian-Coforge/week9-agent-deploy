@@ -435,7 +435,9 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `build_llm_with_unknown_backend_raises_value_error`
 - `build_llm_with_backend_env_unset_defaults_to_anthropic`
 - `build_llm_with_model_env_unset_uses_sonnet_5_5`
-- `pricing_for_sonnet_5_5_returns_configured_price`
+- `pricing_for_sonnet_5_5_returns_configured_price`: landed in M0 as `test_call_cost_usd_sonnet_matches_published_rates`
+- `test_only_the_anthropic_adapter_imports_the_anthropic_sdk` (architecture test, exact allowed set in `SDK_OWNERS`)
+- Shape for M3 and M6: `build_llm(env, timeout_seconds, backends)` looks up `UW_LLM_BACKEND` in the `cli.BACKENDS` table. Each new adapter adds one entry, a builder taking `(model, timeout_seconds, env)`, and M6 adds a `boto3` row to `SDK_OWNERS`.
 
 **M2 (shared)**
 - `redact_with_national_id_field_replaces_value`
