@@ -6,7 +6,7 @@ VENV   ?= .venv
 BIN    := $(VENV)/bin
 IMAGE  ?= week9-intake:local
 
-.PHONY: help install setup fmt lint typecheck test test-slow cov audit check tf-check image clean
+.PHONY: help install setup fmt lint typecheck test test-slow audit check tf-check image clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -31,14 +31,11 @@ lint: ## Format check and lint (no changes)
 typecheck: ## mypy --strict
 	$(BIN)/mypy --strict src tests
 
-test: ## Fast, free tests (no network, no paid calls)
-	$(BIN)/pytest -rs
+test: ## Fast, free tests with the branch-coverage floor (no network, no paid calls)
+	$(BIN)/pytest -rs --cov --cov-report=term-missing
 
 test-slow: ## Tests against real Ollama / Bedrock / Docker (local only)
 	$(BIN)/pytest -m slow -rs
-
-cov: ## Fast tests with coverage report
-	$(BIN)/pytest -rs --cov=underwriting --cov-report=term-missing
 
 audit: ## Known-vulnerability scan of installed dependencies
 	$(BIN)/pip-audit --skip-editable
