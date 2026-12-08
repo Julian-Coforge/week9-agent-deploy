@@ -1,0 +1,29 @@
+{
+  "application_id": "APP-003",
+  "input_file": "docs/test_input.json",
+  "input_sha256": "c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f",
+  "backend": "anthropic",
+  "model": "claude-sonnet-5-5",
+  "run_on": "2026-12-08",
+  "run_by": "Julian, locally outside any container",
+  "command": "UNDERWRITING_MODEL=claude-sonnet-5-5 uw run docs/test_input.json --step intake",
+  "input_tokens": 1220,
+  "output_tokens": 145,
+  "cost_usd": 0.00389,
+  "profile": {
+    "application_id": "APP-003",
+    "full_name": "Marcus Okafor",
+    "date_of_birth": "1979-03-02",
+    "national_id": "***-**-3456",
+    "coverage_type": "home",
+    "sum_insured_usd": 310000.0,
+    "property_postcode": "60614",
+    "declared_prior_claims": [
+      {
+        "year": 2022,
+        "amount_usd": 18500.0,
+        "description": "Kitchen fire; kitchen has since been fully rewired and refitted"
+      }
+    ]
+  }
+}
