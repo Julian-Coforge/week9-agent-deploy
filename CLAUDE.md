@@ -20,7 +20,7 @@ Use them on every task. Do not substitute personal variants.
 | Skill | Use for |
 |---|---|
 | `production-code-standards` | Planning, writing and reviewing any code: pure core, thin edges, injected deps, one adapter per vendor, prompts module, typed and named code |
-| `aaa-unit-testing` | Every test: TDD loop, one assert per test, `test_<unit>_<condition>_<expected>`, fakes over mocks, `slow`/`eval` markers, strict xfail |
+| `aaa-unit-testing` | Every test: TDD loop, one behaviour and few asserts per test (four at most), `test_<unit>_<condition>_<expected>`, fakes over mocks, `slow`/`eval` markers, strict xfail |
 | `fde-engineering-patterns` | Choosing patterns (resilience, config, observability, security). Pick the smallest set that addresses the forces |
 | `change-discipline` | Starting a task and before every commit: one purpose per branch, small commits that each pass the tests, files staged by name, a failing test before every bug fix |
 | `strict-gates` | Adding or loosening a check: lint, format, strict types, warnings as errors, coverage floor, pins, hooks, CI order. Every exception names its rule and gives a reason |
@@ -33,9 +33,10 @@ Use them on every task. Do not substitute personal variants.
 
 ```bash
 make setup        # once per clone: .venv, pinned tools, git hook, .env from .env.example
-make check        # before every commit: ruff format check, ruff, mypy --strict, fast tests, pip-audit
+make check        # before every commit: ruff format check, ruff, mypy --strict, fast tests with coverage floor, pip-audit
 make test         # fast tests only (default markers: not slow and not eval)
 make test-slow    # real Ollama / Bedrock / Docker, local only
+make mutation     # breaks each rule in mutations.toml; every one must be killed by the fast tests
 make tf-check     # terraform fmt + validate
 ```
 

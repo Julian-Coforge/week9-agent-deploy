@@ -9,10 +9,10 @@ Needs Python 3.12+ and Docker Desktop. Terraform is only needed for the AWS half
 ```bash
 make setup                 # .venv, pinned dev tools, git hook, .env from .env.example
 source .venv/bin/activate
-make check                 # what CI runs: format check, lint, mypy --strict, fast tests, pip-audit
+make check                 # what CI runs: format check, lint, mypy --strict, fast tests with coverage, pip-audit
 ```
 
-`make help` lists every target. The git hook blocks commits on `main` and runs ruff before each commit.
+`make help` lists every target. The git hook blocks commits on `main`, runs ruff, and refuses staged secret, key, Terraform state and oversized files.
 
 ## Layout
 
@@ -30,21 +30,29 @@ docs/               plan, architecture diagram, deployment doc, incidents
 
 ## Tests
 
-Test-first, Arrange-Act-Assert, one assert per test (PLAN.md §8).
+Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is the ideal, four the limit (PLAN.md §8).
 
 | Command | Runs |
 |---|---|
-| `make test` | fast tests (default `-m "not slow and not eval"`) |
+| `make test` | fast tests (default `-m "not slow and not eval"`) with the branch-coverage floor |
+| `make mutation` | breaks each rule in `mutations.toml` and checks the fast tests fail |
 | `make test-slow` | tests marked `slow` against real local services |
 | `pytest -m eval` | paid model calls, manual only |
+
+Fast tests cannot open a connection or see `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables
+(`tests/conftest.py`). A test that needs a real service is marked `slow` or `eval`. Warnings
+fail the run. When you add a guardrail, add a mutation for it to `mutations.toml` in the same branch.
 
 ## CI
 
 `.github/workflows/ci.yml` runs on every push and every PR to `main`, with no cloud credentials:
 
-1. **quality** on Python 3.12 and 3.14: ruff format check, ruff lint, mypy --strict, fast tests, pip-audit
-2. **terraform**: fmt and validate, once `infra/terraform` has `.tf` files
-3. **image**: Docker build, once a `Dockerfile` exists
+1. **quality** on Python 3.12 and 3.14: `make lint`, `make typecheck`, `make test`, `make audit` (the same targets `make check` runs)
+2. **mutation**: `make mutation`, after quality passes
+3. **terraform**: fmt and validate, once `infra/terraform` has `.tf` files
+4. **image**: Docker build, once a `Dockerfile` exists
+
+Dependabot proposes weekly updates to the pins in `pyproject.toml` and to the actions.
 
 ## Claude Code
 

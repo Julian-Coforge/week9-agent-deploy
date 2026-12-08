@@ -1,7 +1,7 @@
 """Guards the test and coupling standards so they cannot drift.
 
 Rules enforced (aaa-unit-testing and production-code-standards skills):
-- every test makes exactly one assertion (an ``assert`` or a ``pytest.raises`` block);
+- every test makes one to four assertions (an ``assert`` or a ``pytest.raises`` block);
 - no ``if`` / ``for`` / ``while`` / ``try`` in a test body;
 - every ``pytest.mark.parametrize`` passes ``ids=``;
 - the core (``domain``, ``agents``, ``pipeline``) never imports an edge
@@ -28,6 +28,9 @@ FORBIDDEN_IN_CORE = (
     "botocore",
 )
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
+# One assert is the ideal; several are fine when they describe one behaviour.
+# The guard can count asserts but not behaviours, so it only caps the count.
+MAX_ASSERTIONS_PER_TEST = 4
 
 
 def _file_id(path: Path) -> str:
@@ -76,7 +79,7 @@ def _tests_with_wrong_assert_count(path: Path) -> list[str]:
     return [
         f.name
         for f in _test_functions(path)
-        if _assertion_count(f) != 1
+        if not 1 <= _assertion_count(f) <= MAX_ASSERTIONS_PER_TEST
         and not (_assertion_count(f) == 0 and _is_exploding_fake_test(source_lines, f))
     ]
 
@@ -110,20 +113,55 @@ def _parametrize_without_ids(path: Path) -> list[str]:
     ]
 
 
-def _forbidden_imports(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text())
-    imported: list[str] = []
-    for node in ast.walk(tree):
+def _package_of(path: Path) -> str:
+    return ".".join(path.parent.relative_to(ROOT / "src").parts)
+
+
+def _is_dynamic_import(call: ast.Call) -> bool:
+    name = getattr(call.func, "attr", None) or getattr(call.func, "id", None)
+    return (
+        name in {"import_module", "__import__"}
+        and bool(call.args)
+        and isinstance(call.args[0], ast.Constant)
+        and isinstance(call.args[0].value, str)
+    )
+
+
+def _absolute_module(node: ast.ImportFrom, package: str) -> str:
+    # `from ..adapters import x` inside underwriting.agents is underwriting.adapters.
+    if node.level == 0:
+        return node.module or ""
+    base = package.split(".")[: len(package.split(".")) - (node.level - 1)]
+    return ".".join([*base, *([node.module] if node.module else [])])
+
+
+def _imported_names(source: str, package: str) -> set[str]:
+    """Every module the source imports, absolute, in every form Python allows."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
-            imported.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.append(node.module)
-    return [name for name in imported if name.startswith(FORBIDDEN_IN_CORE)]
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            module = _absolute_module(node, package)
+            names |= {module} | {f"{module}.{alias.name}" for alias in node.names}
+        elif isinstance(node, ast.Call) and _is_dynamic_import(node):
+            names.add(ast.literal_eval(node.args[0]))
+    return names
+
+
+def _forbidden_imports(source: str, package: str) -> list[str]:
+    """The FORBIDDEN_IN_CORE entries this source imports."""
+    names = _imported_names(source, package)
+    return [
+        forbidden
+        for forbidden in FORBIDDEN_IN_CORE
+        if any(name == forbidden or name.startswith(f"{forbidden}.") for name in names)
+    ]
 
 
 # ---------- test standard ----------
 @pytest.mark.parametrize("path", TEST_FILES, ids=_file_id)
-def test_style_every_test_has_exactly_one_assertion(path: Path) -> None:
+def test_style_every_test_has_one_to_four_assertions(path: Path) -> None:
     assert _tests_with_wrong_assert_count(path) == []
 
 
@@ -140,4 +178,79 @@ def test_style_parametrize_always_names_ids(path: Path) -> None:
 # ---------- coupling standard ----------
 @pytest.mark.parametrize("path", CORE_FILES, ids=_file_id)
 def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
-    assert _forbidden_imports(path) == []
+    assert _forbidden_imports(path.read_text(), _package_of(path)) == []
+
+
+# ---------- the import scanner itself ----------
+# An import form the scanner cannot see is an import it cannot forbid.
+@pytest.mark.parametrize(
+    ("source", "forbidden"),
+    [
+        ("import anthropic", "anthropic"),
+        ("import boto3.session", "boto3"),
+        ("from botocore.config import Config", "botocore"),
+        ("from underwriting.adapters import ollama", "underwriting.adapters"),
+        ("from underwriting import adapters", "underwriting.adapters"),
+        ("from ..adapters import ollama", "underwriting.adapters"),
+        ("from .. import cli", "underwriting.cli"),
+        ("def build():\n    import anthropic", "anthropic"),
+        ('importlib.import_module("underwriting.cli")', "underwriting.cli"),
+        ('__import__("boto3")', "boto3"),
+    ],
+    ids=[
+        "import",
+        "import_submodule",
+        "from_submodule",
+        "from_package_path",
+        "from_parent_import_name",
+        "relative_module",
+        "relative_name",
+        "inside_function",
+        "import_module",
+        "dunder_import",
+    ],
+)
+def test_import_scanner_sees_every_import_form(source: str, forbidden: str) -> None:
+    assert _forbidden_imports(source, "underwriting.agents") == [forbidden]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import json",
+        "from underwriting.domain import models",
+        "from . import intake",
+        "from ..domain import models",
+        "import anthropic_tokenizer",
+    ],
+    ids=["stdlib", "core_absolute", "sibling", "core_relative", "similar_name"],
+)
+def test_import_scanner_allows_core_and_unrelated_imports(source: str) -> None:
+    assert _forbidden_imports(source, "underwriting.agents") == []
+
+
+# ---------- the assertion counter itself ----------
+def test_assert_counter_when_test_has_no_assertion_reports_it(tmp_path: Path) -> None:
+    sample = tmp_path / "test_sample.py"
+    sample.write_text("def test_nothing() -> None:\n    value = 1\n")
+
+    assert _tests_with_wrong_assert_count(sample) == ["test_nothing"]
+
+
+def test_assert_counter_when_test_has_four_assertions_allows_it(tmp_path: Path) -> None:
+    sample = tmp_path / "test_sample.py"
+    sample.write_text(
+        "def test_four() -> None:\n    assert 1\n    assert 2\n    assert 3\n    assert 4\n"
+    )
+
+    assert _tests_with_wrong_assert_count(sample) == []
+
+
+def test_assert_counter_when_test_has_five_assertions_reports_it(tmp_path: Path) -> None:
+    sample = tmp_path / "test_sample.py"
+    sample.write_text(
+        "def test_five() -> None:\n"
+        "    assert 1\n    assert 2\n    assert 3\n    assert 4\n    assert 5\n"
+    )
+
+    assert _tests_with_wrong_assert_count(sample) == ["test_five"]
