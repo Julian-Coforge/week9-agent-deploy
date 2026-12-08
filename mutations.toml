@@ -55,3 +55,9 @@ name = "make test-slow never runs a paid eval test"
 file = "Makefile"
 old = '-m "slow and not eval"'
 new = '-m slow'
+
+[[mutation]]
+name = "an edited test input is caught"
+file = "tests/unit/data/test_frozen_inputs.py"
+old = '"app_003_borderline.json": "c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f"'
+new = '"app_003_borderline.json": "078972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f"'
