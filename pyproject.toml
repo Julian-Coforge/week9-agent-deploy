@@ -52,6 +52,11 @@ extend-exclude = [".claude"]
 # PGH rejects a bare `# noqa` or `# type: ignore`: every ignore names its rule.
 select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT", "PGH"]
 
+[tool.ruff.lint.per-file-ignores]
+# Test fakes stand in for vendor SDK objects (anthropic client, messages, error classes) whose
+# shapes are typed Any at that boundary; carried over from Week 8 with the adapter tests.
+"tests/**" = ["ANN401"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["underwriting", "tests"]
 
