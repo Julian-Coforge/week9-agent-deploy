@@ -106,3 +106,14 @@ class AnthropicLLM:
             output_tokens=response.usage.output_tokens,
             model=response.model,
         )
+
+
+def build_anthropic_llm(
+    model: str, timeout_seconds: float, effort: Effort = "low"
+) -> AnthropicLLM:  # pragma: no cover - builds a real SDK client from the real key
+    """The production ``AnthropicLLM``: SDK retries off, one bounded timeout per request.
+
+    The SDK reads ``ANTHROPIC_API_KEY`` itself. Retries belong to the pipeline's policy.
+    """
+    client = anthropic.Anthropic(max_retries=0, timeout=timeout_seconds)
+    return AnthropicLLM(client, model=model, effort=effort)

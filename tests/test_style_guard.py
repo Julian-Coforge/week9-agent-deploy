@@ -5,7 +5,8 @@ Rules enforced (aaa-unit-testing and production-code-standards skills):
 - no ``if`` / ``for`` / ``while`` / ``try`` in a test body;
 - every ``pytest.mark.parametrize`` passes ``ids=``;
 - the core (``domain``, ``agents``, ``pipeline``) never imports an edge
-  (``adapters``, ``cli``) or a vendor SDK (``anthropic``, ``boto3``).
+  (``adapters``, ``cli``) or a vendor SDK (``anthropic``, ``boto3``);
+- each vendor SDK is imported by exactly one adapter module (architecture-tests skill).
 """
 
 import ast
@@ -33,6 +34,13 @@ FORBIDDEN_IN_CORE = (
     "httpx2",
     "requests",
 )
+# Everything that ships, found by a glob so a new file is covered the day it is added.
+SHIPPED_FILES = sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")])
+# One door per vendor SDK: only these files may import it (WEE-6). Swapping a vendor then
+# touches one adapter. Adding an importer is a design change: update this table and PLAN.md.
+SDK_OWNERS = {
+    "anthropic": ["src/underwriting/adapters/anthropic_llm.py"],
+}
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
 # One assert is the ideal; several are fine when they describe one behaviour.
 # The guard can count asserts but not behaviours, so it only caps the count.
@@ -165,6 +173,27 @@ def _forbidden_imports(source: str, package: str) -> list[str]:
     ]
 
 
+def _module_package(path: Path) -> str:
+    # Relative imports resolve against the package; scripts sit outside src and have none.
+    return _package_of(path) if path.is_relative_to(ROOT / "src") else ""
+
+
+def _imports_module(source: str, package: str, module: str) -> bool:
+    """True when the source imports ``module`` or any submodule of it, in any form."""
+    return any(
+        imported == module or imported.startswith(f"{module}.")
+        for imported in _imported_names(source, package)
+    )
+
+
+def _importers_of(module: str) -> list[str]:
+    return [
+        _file_id(path)
+        for path in SHIPPED_FILES
+        if _imports_module(path.read_text(), _module_package(path), module)
+    ]
+
+
 # ---------- test standard ----------
 @pytest.mark.parametrize("path", TEST_FILES, ids=_file_id)
 def test_style_every_test_has_one_to_four_assertions(path: Path) -> None:
@@ -185,6 +214,11 @@ def test_style_parametrize_always_names_ids(path: Path) -> None:
 @pytest.mark.parametrize("path", CORE_FILES, ids=_file_id)
 def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
     assert _forbidden_imports(path.read_text(), _package_of(path)) == []
+
+
+# ---------- one door per vendor SDK ----------
+def test_only_the_anthropic_adapter_imports_the_anthropic_sdk() -> None:
+    assert _importers_of("anthropic") == SDK_OWNERS["anthropic"]
 
 
 # ---------- the import scanner itself ----------
@@ -268,3 +302,38 @@ def test_assert_counter_when_test_has_five_assertions_reports_it(tmp_path: Path)
     )
 
     assert _tests_with_wrong_assert_count(sample) == ["test_five"]
+
+
+# ---------- the SDK-owner scanner itself ----------
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import anthropic",
+        "from anthropic import Anthropic",
+        "import anthropic.types",
+        "from anthropic.types import Message",
+        "def build():\n    import anthropic",
+        'importlib.import_module("anthropic")',
+        '__import__("anthropic")',
+    ],
+    ids=[
+        "import",
+        "from",
+        "submodule",
+        "from_submodule",
+        "inside_function",
+        "import_module",
+        "dunder_import",
+    ],
+)
+def test_sdk_owner_scanner_sees_every_import_form(source: str) -> None:
+    assert _imports_module(source, "underwriting", "anthropic") is True
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["import anthropic_tokenizer", "from underwriting.adapters import anthropic_llm"],
+    ids=["similar_name", "adapter_module"],
+)
+def test_sdk_owner_scanner_ignores_similar_names(source: str) -> None:
+    assert _imports_module(source, "underwriting", "anthropic") is False

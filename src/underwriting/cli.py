@@ -78,15 +78,13 @@ def build_llm(
 
     ``timeout_seconds`` bounds each request; the SDK's own default is far longer.
     """
-    import anthropic
     from dotenv import load_dotenv
 
-    from underwriting.adapters.anthropic_llm import AnthropicLLM, Effort
+    from underwriting.adapters.anthropic_llm import Effort, build_anthropic_llm
 
     load_dotenv()
-    client = anthropic.Anthropic(max_retries=0, timeout=timeout_seconds)
     effort = cast(Effort, os.environ.get("UNDERWRITING_EFFORT", DEFAULT_EFFORT))
-    return AnthropicLLM(client, model=model, effort=effort)
+    return build_anthropic_llm(model, timeout_seconds, effort)
 
 
 def _positive_seconds(value: str) -> float:
