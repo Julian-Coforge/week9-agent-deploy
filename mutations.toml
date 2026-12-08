@@ -122,3 +122,56 @@ name = "the model defaults to Sonnet 5.5"
 file = "src/underwriting/cli.py"
 old = 'DEFAULT_MODEL = "claude-sonnet-5-5"'
 new = 'DEFAULT_MODEL = "claude-opus-5-5"'
+
+# ---------- PII redaction (WEE-7) ----------
+[[mutation]]
+name = "a listed PII field in a mapping keeps its value"
+file = "src/underwriting/observability/redaction.py"
+old = 'key: REDACTED if key in PII_FIELDS else redact(item) for key, item in mapping.items()'
+new = 'key: redact(item) for key, item in mapping.items()'
+
+[[mutation]]
+name = "a listed PII field passed as a log extra keeps its value"
+file = "src/underwriting/observability/redaction.py"
+old = 'setattr(redacted, key, REDACTED if key in PII_FIELDS else redact(value))'
+new = 'setattr(redacted, key, redact(value))'
+
+[[mutation]]
+name = "an SSN in free text is not masked"
+file = "src/underwriting/observability/redaction.py"
+old = 'SSN_PATTERN.sub(REDACTED, text))'
+new = 'text)'
+
+[[mutation]]
+name = "an email in free text is not masked"
+file = "src/underwriting/observability/redaction.py"
+old = 'return EMAIL_PATTERN.sub(REDACTED, SSN_PATTERN.sub(REDACTED, text))'
+new = 'return SSN_PATTERN.sub(REDACTED, text)'
+
+[[mutation]]
+name = "a line that fails redaction is written raw"
+file = "src/underwriting/observability/redaction.py"
+old = '''
+            self.dropped += 1
+            return False'''
+new = '''
+            self.dropped += 1
+            return record'''
+
+[[mutation]]
+name = "records from child loggers skip redaction"
+file = "src/underwriting/observability/redaction.py"
+old = 'handler.addFilter(chosen)'
+new = 'logger.addFilter(chosen)'
+
+[[mutation]]
+name = "the CLI writes log lines without redaction"
+file = "src/underwriting/cli.py"
+old = 'return install_redaction(root_logger)'
+new = 'return PiiRedactionFilter()'
+
+[[mutation]]
+name = "the CLI prints the profile unredacted on stdout"
+file = "src/underwriting/cli.py"
+old = 'shown = redact(profile)'
+new = 'shown = profile.model_dump(mode="json")'

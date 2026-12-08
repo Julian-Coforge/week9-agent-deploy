@@ -28,7 +28,7 @@ uw run docs/test_input.json --step intake
 | `UNDERWRITING_MODEL` | `claude-sonnet-5-5` | Model ID passed to the backend. It must have a price in `observability/pricing.py`. |
 | `UNDERWRITING_EFFORT` | `low` | Anthropic effort level. |
 
-Each run prints the model, token counts and cost for every call.
+Each run prints the profile, then the model, token counts and cost for every call. Stdout is the log stream on Fargate, so the printed profile and every log line pass through the PII redaction filter (PLAN.md §5): names, dates of birth, national IDs, emails, postcodes and the submitted text show as `[REDACTED]`.
 
 ## Layout
 

@@ -11,6 +11,7 @@ path (WEE-5). ``build_llm`` picks the backend from ``UW_LLM_BACKEND`` and the mo
 
 import argparse
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -20,8 +21,13 @@ from typing import TextIO, cast
 from underwriting.agents.intake import intake_agent
 from underwriting.domain.errors import PermanentError, TransientError
 from underwriting.domain.models import RawApplication
-from underwriting.observability.masking import mask_identifier
 from underwriting.observability.pricing import call_cost_usd
+from underwriting.observability.redaction import (
+    PiiRedactionFilter,
+    install_redaction,
+    redact,
+    redact_text,
+)
 from underwriting.observability.usage import UsageRecorder
 from underwriting.ports import LLMClient
 
@@ -30,6 +36,8 @@ DEFAULT_BACKEND = "anthropic"
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_EFFORT = "low"
 REQUEST_TIMEOUT_SECONDS = 60.0
+
+LOG_HANDLER_NAME = "uw-stdout"
 
 EXIT_OK = 0
 EXIT_PERMANENT_FAILURE = 2
@@ -41,20 +49,24 @@ def load_application(path: Path) -> RawApplication:
 
 
 def run_intake(application: RawApplication, llm: LLMClient, out: TextIO) -> int:
-    """Run the intake agent once and print the masked profile, tokens and cost."""
+    """Run the intake agent once and print the redacted profile, tokens and cost.
+
+    On Fargate everything on stdout goes to CloudWatch, so printed lines get the
+    same redaction as log lines (WEE-7): listed fields show ``[REDACTED]``.
+    """
     recorder = UsageRecorder(llm)
     try:
         profile = intake_agent(application, recorder)
     except PermanentError as error:
-        print(f"intake failed permanently: {error}", file=out)
+        print(f"intake failed permanently: {redact_text(str(error))}", file=out)
         return EXIT_PERMANENT_FAILURE
     except TransientError as error:
-        print(f"intake failed (transient): {error}", file=out)
+        print(f"intake failed (transient): {redact_text(str(error))}", file=out)
         return EXIT_TRANSIENT_FAILURE
 
-    shown = profile.model_copy(update={"national_id": mask_identifier(profile.national_id)})
+    shown = redact(profile)
     print(f"intake_agent  {application.application_id}", file=out)
-    print(json.dumps(shown.model_dump(mode="json"), indent=2, ensure_ascii=False), file=out)
+    print(json.dumps(shown, indent=2, ensure_ascii=False), file=out)
     for response in recorder.responses:
         cost = call_cost_usd(response.model, response.input_tokens, response.output_tokens)
         total = response.input_tokens + response.output_tokens
@@ -64,6 +76,22 @@ def run_intake(application: RawApplication, llm: LLMClient, out: TextIO) -> int:
             file=out,
         )
     return EXIT_OK
+
+
+def configure_logging(stream: TextIO, root_logger: logging.Logger) -> PiiRedactionFilter:
+    """Send log lines to ``stream`` (stdout: CloudWatch on Fargate), redacted (WEE-7).
+
+    Replaces a handler this function installed before, so calling it twice cannot
+    write each line twice. Redaction is attached to every handler on the root logger,
+    because records from SDK loggers propagate to root's handlers, not its filters.
+    """
+    for handler in [h for h in root_logger.handlers if h.get_name() == LOG_HANDLER_NAME]:
+        root_logger.removeHandler(handler)
+    handler = logging.StreamHandler(stream)
+    handler.set_name(LOG_HANDLER_NAME)
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.INFO)
+    return install_redaction(root_logger)
 
 
 LLMBuilder = Callable[[str, float, Mapping[str, str]], LLMClient]
@@ -147,8 +175,13 @@ def main(
     argv: Sequence[str] | None = None,
     llm_factory: Callable[[float], LLMClient] = build_llm_from_environment,
     out: TextIO = sys.stdout,
+    root_logger: logging.Logger | None = None,
 ) -> int:
-    """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes."""
+    """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes.
+
+    Logging is configured before anything else runs, so no line escapes redaction.
+    """
+    configure_logging(out, root_logger or logging.getLogger())
     args = _parser().parse_args(argv)
     application = load_application(args.application)
     llm = llm_factory(args.request_timeout)
