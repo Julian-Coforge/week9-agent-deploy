@@ -5,11 +5,13 @@ PYTHON ?= python3
 VENV   ?= .venv
 BIN    := $(VENV)/bin
 IMAGE  ?= week9-intake:local
+# The image `make image-check` inspects; an exported UW_IMAGE wins.
+UW_IMAGE ?= $(IMAGE)
 
-.PHONY: help install setup fmt lint typecheck test test-slow audit check mutation tf-check image clean
+.PHONY: help install setup fmt lint typecheck test test-slow audit check mutation tf-check image image-check clean
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
 install: ## Create .venv and install the pinned dev tools (what CI runs)
 	$(PYTHON) -m venv $(VENV)
@@ -51,8 +53,11 @@ tf-check: ## terraform fmt and validate (needs terraform installed)
 	terraform -chdir=infra/terraform init -backend=false -input=false
 	terraform -chdir=infra/terraform validate
 
-image: ## Build the intake image (needs the Dockerfile from M5)
+image: ## Build the intake image
 	docker buildx build --load -t $(IMAGE) .
+
+image-check: ## Check a built image: no .env, non-root user, starts read-only (slow, needs Docker)
+	UW_IMAGE=$(UW_IMAGE) $(BIN)/pytest -m slow -rs tests/integration/test_image.py
 
 clean: ## Remove caches
 	rm -rf .pytest_cache .mypy_cache .ruff_cache .coverage htmlcov

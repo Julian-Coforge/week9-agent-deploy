@@ -1,4 +1,5 @@
-# Proposes updates to the exact pins in pyproject.toml and to the actions CI uses.
+# Proposes updates to the exact pins in pyproject.toml, the actions CI uses, and the
+# Dockerfile's base image digest.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -6,6 +7,10 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly

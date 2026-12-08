@@ -30,6 +30,19 @@ uw run docs/test_input.json --step intake
 
 Each run prints the profile, then the model, token counts and cost for every call. Stdout is the log stream on Fargate, so the printed profile and every log line pass through the PII redaction filter (PLAN.md §5): names, dates of birth, national IDs, emails, postcodes and the submitted text show as `[REDACTED]`.
 
+## Running the intake image
+
+```bash
+make image                 # build week9-intake:local from the Dockerfile
+make image-check           # check it: no .env inside, non-root user, starts read-only
+docker run --rm --read-only --env-file .env week9-intake:local run docs/test_input.json
+```
+
+The entrypoint is `uw`, so everything after the image name is a `uw` argument. The image holds
+no secrets: `--env-file .env` passes the keys at run time, and the run calls the real model.
+`IMAGE=<tag>` builds or checks another tag. The base is `python:3.12-slim` pinned by its
+multi-arch digest, so the same Dockerfile builds arm64 on a Mac and amd64 in CI.
+
 ## Layout
 
 ```
@@ -54,6 +67,7 @@ Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is t
 | `make test` | fast tests (default `-m "not slow and not eval"`) with the branch-coverage floor |
 | `make mutation` | breaks each rule in `mutations.toml` and checks the fast tests fail |
 | `make test-slow` | tests marked `slow` against real local services, leaving out paid `eval` tests |
+| `make image-check` | the `slow` image tests against a built image (`IMAGE`, default `week9-intake:local`) |
 | `pytest -m eval` | paid model calls, manual only |
 
 Fast tests cannot open a connection or see `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables
@@ -67,9 +81,10 @@ fail the run. When you add a guardrail, add a mutation for it to `mutations.toml
 1. **quality** on Python 3.12 and 3.14: `make lint`, `make typecheck`, `make test`, `make audit` (the same targets `make check` runs)
 2. **mutation**: `make mutation`, after quality passes
 3. **terraform**: fmt and validate, once `infra/terraform` has `.tf` files
-4. **image**: Docker build, once a `Dockerfile` exists
+4. **image**: plants a canary `.env`, builds the image, then `make image-check` on it
 
-Dependabot proposes weekly updates to the pins in `pyproject.toml` and to the actions.
+Dependabot proposes weekly updates to the pins in `pyproject.toml`, to the actions, and to the
+base image digest in the `Dockerfile`.
 
 ## Claude Code
 
