@@ -218,3 +218,39 @@ name = "the CLI prints the profile unredacted on stdout"
 file = "src/underwriting/cli.py"
 old = 'shown = redact(profile)'
 new = 'shown = profile.model_dump(mode="json")'
+
+[[mutation]]
+name = "a spent OpenAI quota rules out the provider instead of being retried"
+file = "src/underwriting/adapters/openai_llm.py"
+old = '_PROVIDER_UNAVAILABLE_CODES = frozenset({"insufficient_quota"})'
+new = '_PROVIDER_UNAVAILABLE_CODES = frozenset[str]()'
+
+[[mutation]]
+name = "a rejected OpenAI key rules out the provider"
+file = "src/underwriting/adapters/openai_llm.py"
+old = '_PROVIDER_UNAVAILABLE_STATUSES = frozenset({401, 402, 403})'
+new = '_PROVIDER_UNAVAILABLE_STATUSES = frozenset({402, 403})'
+
+[[mutation]]
+name = "OpenAI does not store the request (application text is personal data)"
+file = "src/underwriting/adapters/openai_llm.py"
+old = 'store=False,'
+new = 'store=True,'
+
+[[mutation]]
+name = "the OpenAI output schema is strict"
+file = "src/underwriting/adapters/openai_llm.py"
+old = '"strict": True,'
+new = '"strict": False,'
+
+[[mutation]]
+name = "an OpenAI refusal is a permanent error"
+file = "src/underwriting/adapters/openai_llm.py"
+old = 'if _refused(response):'
+new = 'if False:'
+
+[[mutation]]
+name = "an OpenAI response without usage is not returned unpriced"
+file = "src/underwriting/adapters/openai_llm.py"
+old = 'if response.usage is None:'
+new = 'if False:'

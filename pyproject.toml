@@ -14,6 +14,7 @@ requires-python = ">=3.12"
 dependencies = [
     # The adapter tests list every SDK error class, so an upgrade is a reviewed change.
     "anthropic==2.16.0",
+    "openai==3.66.0",
     "pydantic==2.14.4",
     "python-dotenv==1.2.4",
 ]

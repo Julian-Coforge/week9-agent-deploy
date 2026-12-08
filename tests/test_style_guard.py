@@ -40,6 +40,7 @@ SHIPPED_FILES = sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "scripts").rglob
 # touches one adapter. Adding an importer is a design change: update this table and PLAN.md.
 SDK_OWNERS = {
     "anthropic": ["src/underwriting/adapters/anthropic_llm.py"],
+    "openai": ["src/underwriting/adapters/openai_llm.py"],
 }
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
 # One assert is the ideal; several are fine when they describe one behaviour.
@@ -219,6 +220,10 @@ def test_style_core_never_imports_edges_or_vendor_sdk(path: Path) -> None:
 # ---------- one door per vendor SDK ----------
 def test_only_the_anthropic_adapter_imports_the_anthropic_sdk() -> None:
     assert _importers_of("anthropic") == SDK_OWNERS["anthropic"]
+
+
+def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
+    assert _importers_of("openai") == SDK_OWNERS["openai"]
 
 
 # ---------- the import scanner itself ----------
