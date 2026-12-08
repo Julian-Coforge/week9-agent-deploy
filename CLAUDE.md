@@ -22,6 +22,12 @@ Use them on every task. Do not substitute personal variants.
 | `production-code-standards` | Planning, writing and reviewing any code: pure core, thin edges, injected deps, one adapter per vendor, prompts module, typed and named code |
 | `aaa-unit-testing` | Every test: TDD loop, one behaviour and few asserts per test (four at most), `test_<unit>_<condition>_<expected>`, fakes over mocks, `slow`/`eval` markers, strict xfail |
 | `fde-engineering-patterns` | Choosing patterns (resilience, config, observability, security). Pick the smallest set that addresses the forces |
+| `change-discipline` | Starting a task and before every commit: one purpose per branch, small commits that each pass the tests, files staged by name, a failing test before every bug fix |
+| `strict-gates` | Adding or loosening a check: lint, format, strict types, warnings as errors, coverage floor, pins, hooks, CI order. Every exception names its rule and gives a reason |
+| `test-isolation` | Any test of code that reaches outside the process: the network and credential guard, scripted fakes passed in, injected time, `slow` tests that skip with a named reason |
+| `architecture-tests` | Any "only X may" or "never import" rule: turn it into a test with the exact allowed set, plus a meta-test that the scanner sees every import form |
+| `mutation-check` | Every new guardrail or business rule: declare a break by hand and check the fast tests fail. A survivor is a missing test |
+| `quality-audit` | Reviewing the repo's quality mechanisms without changing it: what is enforced, what is only written down, and which gap to close first |
 
 ## Commands
 

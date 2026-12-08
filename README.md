@@ -56,7 +56,7 @@ Dependabot proposes weekly updates to the pins in `pyproject.toml` and to the ac
 
 ## Claude Code
 
-[CLAUDE.md](CLAUDE.md) holds the shared instructions, and `.claude/skills/` holds the shared skills (`production-code-standards`, `aaa-unit-testing`, `fde-engineering-patterns`). Claude Code loads both automatically in this repo, so both of us get the same behaviour.
+[CLAUDE.md](CLAUDE.md) holds the shared instructions, and `.claude/skills/` holds the nine shared skills, listed in the CLAUDE.md skills table. Claude Code loads both automatically in this repo, so both of us get the same behaviour.
 
 ## Docs
 
