@@ -1,19 +1,53 @@
 # week9-agent-deploy
 
-Week 9 lab: deploy one agent from the Week 8 multi-agent underwriting pipeline to AWS (ECR + ECS/Fargate) and to a simulated on-prem environment (Ollama), then document and compare both.
+Week 9 lab: deploy the intake agent from the Week 8 multi-agent underwriting pipeline to AWS (ECR + ECS/Fargate, Anthropic API and Bedrock variants) and to a simulated air-gapped on-prem environment (Ollama), then document and compare both. See [docs/PLAN.md](docs/PLAN.md).
 
-## Running tests
+## Setup (same on both machines)
+
+Needs Python 3.12+ and Docker Desktop. Terraform is only needed for the AWS half.
 
 ```bash
-python3 -m venv .venv
+make setup                 # .venv, pinned dev tools, git hook, .env from .env.example
 source .venv/bin/activate
-pip install -r requirements.txt
-pytest
+make check                 # what CI runs: format check, lint, mypy --strict, fast tests, pip-audit
 ```
 
-Tests live in `tests/` (see `pytest.ini`).
+`make help` lists every target. The git hook blocks commits on `main` and runs ruff before each commit.
+
+## Layout
+
+```
+src/underwriting/   vendored Week 8 package (M0) + new Ollama/Bedrock adapters
+tests/unit/         fast tests, fakes only, run in CI
+tests/integration/  real Ollama / Bedrock / Docker, marked slow, local only
+infra/terraform/    AWS IAM, VPC, endpoints, ECR, ECS (Niraj)
+onprem/             air-gap network, staging and probe scripts (Julian)
+eval/               expected profiles and results
+data/applications/  synthetic Week 8 apps (M0)
+docs/               plan, architecture diagram, deployment doc, incidents
+```
+
+## Tests
+
+Test-first, Arrange-Act-Assert, one assert per test (PLAN.md §8).
+
+| Command | Runs |
+|---|---|
+| `make test` | fast tests (default `-m "not slow and not eval"`) |
+| `make test-slow` | tests marked `slow` against real local services |
+| `pytest -m eval` | paid model calls, manual only |
+
+## CI
+
+`.github/workflows/ci.yml` runs on every PR to `main` and every push to `main`, with no cloud credentials:
+
+1. **quality** on Python 3.12 and 3.14: ruff format check, ruff lint, mypy --strict, fast tests, pip-audit
+2. **terraform**: fmt and validate, once `infra/terraform` has `.tf` files
+3. **image**: Docker build, once a `Dockerfile` exists
 
 ## Docs
 
-- [docs/PLAN.md](docs/PLAN.md): planning notes and rubric checklist
-- [docs/test_input.json](docs/test_input.json): shared test input used for both deployments
+- [docs/PLAN.md](docs/PLAN.md): plan, milestones, rubric checklist
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): deployment and access-control doc (M8)
+- [docs/INCIDENTS.md](docs/INCIDENTS.md): incident write-ups
+- [docs/test_input.json](docs/test_input.json): shared test input for both deployments

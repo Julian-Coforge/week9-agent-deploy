@@ -1,0 +1,19 @@
+# Keep secrets, history and local state out of the build context (§9).
+.env
+.env.*
+.git
+.github
+.venv
+venv
+runs
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+infra
+onprem/artefacts
+eval
+tests

@@ -1,5 +1,43 @@
-.venv/
-__pycache__/
+# Secrets
 .env
-*.pyc
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling caches
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Run records (logs and spans per run, §5)
+runs/
+
+# Terraform: state and variable values stay local (Niraj owns state, §11)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+tfplan
+*.tfplan
+
+# On-prem staged artefacts (image tarball, model weights)
+onprem/artefacts/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

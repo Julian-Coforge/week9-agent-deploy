@@ -321,7 +321,7 @@ The per-milestone test-first backlogs are in §13.
   Not using the AWS managed `AmazonECSTaskExecutionRolePolicy`, because it grants ECR pull and log writes on `*`. A trust policy with `aws:SourceAccount` condition limits who can assume each role. No human credentials are used by the task.
 - **Network:** private subnet with no route to an internet gateway (Bedrock variant). Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the anthropic variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the one model.
 - **Container:** pinned `python:3.12-slim` base by digest, non-root user, read-only root filesystem, no shell tools added.
-- **Dependencies:** pinned in `requirements.txt` (already pinned); `pip-audit` in CI; ECR scan-on-push enabled.
+- **Dependencies:** pinned exactly in `pyproject.toml`; `pip-audit` in CI; ECR scan-on-push enabled.
 - **Sensitive data:** synthetic only. Redaction (§5) still applies, because the lab is practice for real regulated data.
 
 ## 10. Delivery process
