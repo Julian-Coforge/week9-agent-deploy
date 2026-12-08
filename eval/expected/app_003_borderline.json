@@ -1,0 +1,16 @@
+{
+  "application_id": "APP-003",
+  "full_name": "Marcus Okafor",
+  "date_of_birth": "1979-03-02",
+  "national_id": "***-**-3456",
+  "coverage_type": "home",
+  "sum_insured_usd": 310000,
+  "property_postcode": "60614",
+  "declared_prior_claims": [
+    {
+      "year": 2022,
+      "amount_usd": 18500,
+      "description": "Kitchen fire. Kitchen fully rewired and refitted since."
+    }
+  ]
+}
