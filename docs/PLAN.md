@@ -14,7 +14,7 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 **Tier: Prototype, with production-grade security and cost sections.** The tier fits because this is a course lab with no real users or real applicant data. The security, IAM, networking and cost sections are still written in full, because 60 of the 100 rubric points are about them.
 
-**Main risks:** newer Claude models on Bedrock may need an inference profile, which changes the IAM resource ARNs; NAT gateways and interface endpoints cost money even when idle.
+**Main risks:** Sonnet 5.5 on Bedrock can only be called through an inference profile, which widens the IAM resource list from one ARN to four (§9, D12); the AWS account is shared with other teams (D13); NAT gateways and interface endpoints cost money even when idle.
 
 **Estimated cost:** about **$3.00 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.25 (from the measured M0 run).
 
@@ -27,6 +27,8 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 ![Architecture](architecture.png)
 
 Source: [`architecture.mmd`](architecture.mmd), also rendered as [`architecture.svg`](architecture.svg). Dashed red = temporary (NAT exists only for the anthropic-variant demo). Green = network or security controls. Yellow = IAM roles.
+
+**The diagram is behind the text on four points** proposed in §14 (D10 to D13): it shows one execution role (the text has two), one private subnet (two), "1 model ARN" on the Bedrock task role (one profile ARN plus three model ARNs) and the log group `/week9/intake` (`/cohort2-teamjulian-underwriting/intake`). It is redrawn from `architecture.mmd` once those rows are agreed.
 
 ```mermaid
 flowchart LR
@@ -114,7 +116,7 @@ flowchart LR
 | S1 | AWS run succeeds under the dedicated roles and gives a correct result | Exit code 0, a valid `ApplicantProfile`, and it matches the hand-labelled expected profile for the test input on the key fields | ECS task `STOPPED` with exit 0; output in CloudWatch; eval scorer run on that output |
 | S2 | On-prem run succeeds with no internet route | Exit code 0 and a valid `ApplicantProfile` | Container on an `--internal` network. An outbound probe to `api.anthropic.com` fails |
 | S3 | Same test input on every backend | 3 of 3 backends run on `docs/test_input.json` | Run log lists the input file's SHA-256 for each run |
-| S4 | IAM is least privilege | Every action has a written justification. No `*` in Action or Resource, except where AWS requires it (documented) | Policy JSON is checked by a unit test, plus the IAM screenshot |
+| S4 | IAM is least privilege | Every action has a written justification. No `*` in Action. No `*` in Resource except the two listed exceptions: `ecr:GetAuthorizationToken`, and the log-stream suffix of the one log group (§9, D10) | Policy JSON is checked by a unit test, plus the IAM screenshot |
 | S5 | Field accuracy is measured | Score reported for each backend over the 3 apps × 3 repeats | Eval harness compares output against hand-labelled expected profiles |
 | S6 | No PII reaches CloudWatch | 0 national-ID matches in the log group after the eval run | Redaction unit tests, plus a CloudWatch Logs Insights query over the log group |
 | S7 | Infrastructure is reproducible and removable | `terraform apply` and `terraform destroy` both succeed. No billable resources left afterwards | Terraform output, plus a check in the Billing console the next day |
@@ -148,8 +150,12 @@ ECR ──pull (via ecr.api, ecr.dkr endpoints + S3 gateway)──┐
           └───────────────────────────────────────────────────────────┘
 ```
 
-- **Bedrock variant:** no NAT and no secret. The task role allows `bedrock:InvokeModel` on one model or inference-profile ARN.
-- **Anthropic variant:** needs internet egress, so a NAT gateway in a public subnet exists **only while that demo runs**. The execution role reads one secret (`ANTHROPIC_API_KEY`), and the task role is empty.
+The drawing shows one private subnet. The proposal (D11) is two, in the same AZ, so the Bedrock path never has a default route, even while the NAT exists:
+
+- **Bedrock variant:** runs in `private-bedrock`, whose route table holds the local route and the S3 gateway only, always. No NAT and no secret. Its task role allows `bedrock:InvokeModel` on the `us.anthropic.claude-sonnet-5-5` inference-profile ARN and the model ARN in each of the three regions the profile routes to (§9). Its execution role cannot read the Anthropic secret.
+- **Anthropic variant:** runs in `private-anthropic`, whose route table has a default route to a NAT gateway in a public subnet. That subnet, the NAT, the internet gateway and the `secretsmanager` endpoint all sit behind one Terraform variable (`enable_anthropic_variant`, off by default) and exist **only while that demo runs**. Its own execution role reads one secret (`ANTHROPIC_API_KEY`), and its task role is empty.
+
+Interface endpoints are reachable from both subnets, so the second subnet adds no endpoint cost.
 
 ### 2b. Simulated on-prem
 
@@ -197,7 +203,7 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 | Fargate x86 | $0.000011244 per vCPU-second, $0.000001235 per GB-second | [AWS Fargate pricing](https://aws.amazon.com/fargate/pricing/), verified |
 | Fargate ARM | $0.0000089944 per vCPU-second, $0.0000009889 per GB-second | Same, verified |
 | Claude Sonnet 5.5 (Anthropic API) | $2 / M input tokens, $10 / M output tokens | [Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), verified |
-| Claude on Bedrock | Assumed equal to Anthropic API pricing | **Unverified.** The Bedrock page did not show the rate. Confirm in the console before M6 (Niraj) |
+| Claude Sonnet 5.5 on Bedrock, `us.anthropic.claude-sonnet-5-5` profile | $2.20 / M input tokens, $11 / M output tokens (10% over the API rate) | AWS Price List API, us-east-1 standard rate, read 2026-12-08, verified. The global profile is $2 / $10 and is not used, because it can route outside the US. That the `us.` profile bills at the standard rate and not the global one is read from the rate names; the first Bedrock bill line confirms it |
 | Interface VPC endpoint | ~$0.01 per endpoint per AZ per hour, $0.01/GB | Per-GB verified ([PrivateLink pricing](https://aws.amazon.com/privatelink/pricing/)). Hourly rate **unverified** |
 | S3 gateway endpoint | Free | [VPC pricing](https://aws.amazon.com/vpc/pricing/), verified |
 | NAT gateway | ~$0.045/hour + $0.045/GB | Verified for us-east-2 only. us-east-1 **unverified** |
@@ -207,9 +213,10 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 
 ### Unit cost per intake run (measured in M0)
 
-Measured on 2026-12-08: Sonnet 5.5 on the frozen test input (APP-003) used 1,220 input and 145 output tokens (`eval/baseline/app_003_anthropic.json`). The planning estimate was 2,000 in and 800 out ($0.012). Bedrock's Sonnet price is still unverified, so the paid-backend rows below assume the API rate.
+Measured on 2026-12-08: Sonnet 5.5 on the frozen test input (APP-003) used 1,220 input and 145 output tokens (`eval/baseline/app_003_anthropic.json`). The planning estimate was 2,000 in and 800 out ($0.012). The Bedrock figure applies the verified profile rate to the same token counts; it is not yet a measured Bedrock run.
 
-- **Tokens (Sonnet 5.5):** 1,220 × $2/M + 145 × $10/M = $0.00244 + $0.00145 = **$0.0039 per run** (Opus 5.5 would be $0.0078)
+- **Tokens (Sonnet 5.5, Anthropic API):** 1,220 × $2/M + 145 × $10/M = $0.00244 + $0.00145 = **$0.0039 per run** (Opus 5.5 would be $0.0078)
+- **Tokens (Sonnet 5.5, Bedrock `us.` profile):** 1,220 × $2.20/M + 145 × $11/M = $0.00268 + $0.00160 = **$0.0043 per run**
 - **Fargate (0.25 vCPU, 0.5 GB, billed at the 1-minute minimum):** 0.25 × 60 × $0.000011244 + 0.5 × 60 × $0.000001235 = $0.00017 + $0.00004 = **~$0.0002 per run**
 - **Ollama:** **$0** marginal, but slower (latency is measured in the eval).
 
@@ -226,7 +233,7 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 
 | Item | Arithmetic | Estimate |
 |---|---|---|
-| Eval, paid backends | 3 apps × 3 repeats × 2 paid backends = 18 runs × $0.0039 | $0.07 |
+| Eval, paid backends | 3 apps × 3 repeats = 9 runs each: 9 × $0.0039 (API) + 9 × $0.0043 (Bedrock) | $0.07 |
 | Dev and debug runs | ~40 runs × $0.0039 | $0.16 |
 | Endpoints | ~2 days up × $1.20 | $2.40 |
 | NAT | ~3 hours × $0.05 | $0.15 |
@@ -234,15 +241,15 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 | **Total** | | **~$3.00** |
 
 ### Measurement, controls and reporting
-- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 adds the Sonnet 5.5 entry (the baseline run needs it), M3 adds the Ollama model ($0), and M6 adds the Bedrock model ID. This keeps the "fail loudly" behaviour.
-- **Tagging:** all Terraform resources carry `project=week9-agent-deploy`, `owner=<name>`, `env=lab`, so Cost Explorer can filter on them.
+- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 adds the Sonnet 5.5 entry (the baseline run needs it), M3 adds the Ollama model ($0), and M6 adds the Bedrock entry, keyed by the profile id `us.anthropic.claude-sonnet-5-5` at $2.20 / $11 (the id the adapter sends and reports). This keeps the "fail loudly" behaviour.
+- **Naming and tagging (shared account, D13):** the AWS account is shared with the other cohort teams. Every named resource starts with the prefix `cohort2-teamjulian-underwriting`, written once as a Terraform local. All Terraform resources carry `Cohort=cohort2`, `Team=teamjulian`, `Project=underwriting`, plus `owner=<name>` and `env=lab`, through the provider's `default_tags`. The prefix is how we tell our resources from another team's, and no command of ours touches a resource outside it. Cost Explorer can filter on the tags only if the cohort admin has activated them as cost-allocation tags (not yet confirmed).
 - **Controls:** an AWS Budget of **$10/month** with email alerts at 50% and 100% (amount to be confirmed, §14). An Anthropic Console spend limit on the key. The eval harness refuses to start if its projected cost is over a `--max-cost-usd` flag (default $1).
 - **CI cost:** CI never calls a paid model. Slow tests (`-m slow`) run only locally.
 - **Reporting:** the eval writes `eval/results.csv` and a Markdown table with cost, latency and accuracy per backend. That table goes straight into deliverable item 8.
 
 ## 5. Logging
 
-- **Format:** JSON lines on stdout, one object per event, with levels DEBUG/INFO/WARNING/ERROR. On AWS, the `awslogs` driver ships stdout to CloudWatch log group `/week9/intake` with **7-day retention**. Locally, logs go to stdout and `runs/<run_id>.jsonl`.
+- **Format:** JSON lines on stdout, one object per event, with levels DEBUG/INFO/WARNING/ERROR. On AWS, the `awslogs` driver ships stdout to CloudWatch log group `/cohort2-teamjulian-underwriting/intake` with **7-day retention**. Locally, logs go to stdout and `runs/<run_id>.jsonl`.
 - **Correlation:** every line carries `run_id` and `trace_id`.
 - **Per stage:** `input_loaded` (file, sha256, field count), `validation_ok|failed`, `llm_request` (backend, model, prompt_version), `llm_response` (tokens, latency_ms, cost_usd, attempt), `output_validated`, `run_complete` (status, total_ms).
 - **Never logged:** API keys or secrets; national IDs; full prompt or response bodies at INFO. Prompt and response bodies may appear only at DEBUG, only locally, and only after redaction.
@@ -309,19 +316,22 @@ The per-milestone test-first backlogs are in §13.
 ## 9. Security
 
 - **Secrets:** `ANTHROPIC_API_KEY` lives in AWS Secrets Manager for the AWS run and in the local `.env` for local runs. `.dockerignore` excludes `.env`, `.git` and `runs/`. A CI step asserts that `.env` is not in the built image. Keys never appear in logs, screenshots or the PDF. Any key that is exposed is rotated in the Anthropic Console.
-- **IAM (scope item 1 and rubric item 1).** Two roles, each with a justification table in the deliverable doc:
+- **IAM (scope item 1 and rubric item 1).** Four roles: an execution role and a task role for each variant (D11). Each has a justification table in the deliverable doc:
 
   | Role | Permission | Resource | Why needed |
   |---|---|---|---|
-  | Execution role | `ecr:GetAuthorizationToken` | `*` (AWS does not support resource scoping for this action) | Get a token to pull the image |
-  | Execution role | `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchCheckLayerAvailability` | This one repository ARN | Pull this image's layers, and nothing else |
-  | Execution role | `logs:CreateLogStream`, `logs:PutLogEvents` | `/week9/intake` log group ARN | Ship container stdout. The log group is created by Terraform, so `CreateLogGroup` is not granted |
-  | Execution role (anthropic variant only) | `secretsmanager:GetSecretValue` | One secret ARN | Inject `ANTHROPIC_API_KEY` at start-up, so it is never baked into the image |
-  | Task role (anthropic variant) | none | | The app calls no AWS APIs. An empty role shows that |
-  | Task role (bedrock variant) | `bedrock:InvokeModel` | One model ARN (plus inference-profile ARNs if required, §12) | The only AWS call the agent makes |
+  | Execution role, both variants | `ecr:GetAuthorizationToken` | `*` (AWS does not support resource scoping for this action) | Get a token to pull the image |
+  | Execution role, both variants | `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`, `ecr:BatchCheckLayerAvailability` | This one repository ARN | Pull this image's layers, and nothing else |
+  | Execution role, both variants | `logs:CreateLogStream`, `logs:PutLogEvents` | Log streams of the one log group: `...:log-group:/cohort2-teamjulian-underwriting/intake:log-stream:*` | Ship container stdout. `PutLogEvents` acts on a log stream, and the `awslogs` driver names each stream after the task id, so the stream part cannot be written in advance. The group part is exact. The log group is created by Terraform, so `CreateLogGroup` is not granted |
+  | Execution role, anthropic variant only | `secretsmanager:GetSecretValue` | One secret ARN | Inject `ANTHROPIC_API_KEY` at start-up, so it is never baked into the image |
+  | Execution role, bedrock variant | nothing more | | A separate role, so a Bedrock task cannot read the Anthropic secret |
+  | Task role, anthropic variant | none | | The app calls no AWS APIs. An empty role shows that |
+  | Task role, bedrock variant | `bedrock:InvokeModel` | Four ARNs: the `us.anthropic.claude-sonnet-5-5` inference-profile ARN in us-east-1, and the `anthropic.claude-sonnet-5-5` foundation-model ARN in us-east-1, us-east-2 and us-west-2 | The only AWS call the agent makes. Bedrock lists the model as callable through an inference profile only, and IAM checks both the profile and the model in whichever region the profile routes the call to |
 
-  Not using the AWS managed `AmazonECSTaskExecutionRolePolicy`, because it grants ECR pull and log writes on `*`. A trust policy with `aws:SourceAccount` condition limits who can assume each role. No human credentials are used by the task.
-- **Network:** private subnet with no route to an internet gateway (Bedrock variant). Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the anthropic variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the one model.
+  **Wildcards (D10).** Two Resource wildcards are allowed and no others: `*` for `ecr:GetAuthorizationToken`, and the `:log-stream:*` suffix on the one log group. A unit test holds the allowed set, so a third wildcard fails the build. The log-stream ARN shape is taken from the AWS ARN format and is first proven by the first Fargate run.
+
+  Not using the AWS managed `AmazonECSTaskExecutionRolePolicy`, because it grants ECR pull and log writes on `*`. A trust policy with `aws:SourceAccount` condition limits each role to ECS tasks in this account. The account is shared, so this condition does not separate us from the other teams; the prefix on role names and the exact resource ARNs do. No human credentials are used by the task.
+- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-anthropic` has a NAT route and exists only for the anthropic demo. Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the anthropic variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the same four ARNs as the Bedrock task role.
 - **Container:** pinned `python:3.12-slim` base by digest, non-root user, read-only root filesystem, no shell tools added.
 - **Dependencies:** pinned exactly in `pyproject.toml`; `pip-audit` in CI; ECR scan-on-push enabled.
 - **Sensitive data:** synthetic only. Redaction (§5) still applies, because the lab is practice for real regulated data.
@@ -332,6 +342,7 @@ The per-milestone test-first backlogs are in §13.
 - **CI (scope item 6), ordered fast to slow:** `ruff`, then `mypy` and `pyright`, then `pytest -m "not slow"` with the branch-coverage floor, then `pip-audit`, then the mutation check (`mutations.toml`), then `terraform fmt/validate`, then `docker build`, then the image check (no `.env`, runs as non-root, `uw --help` exits 0). No AWS credentials in CI.
 - **Environments:** `local` (native Python), `airgap` (Docker internal network), `aws-lab` (Terraform workspace). No staging or production.
 - **Release to AWS:** local `docker buildx build --platform linux/amd64` (or arm64, §14), tag with the git SHA, push to ECR, `terraform apply` with the new image digest, then `aws ecs run-task`. Terminal output is captured for deliverable item 2.
+- **AWS profiles (D14):** Niraj signs in through IAM Identity Center with two roles. Power User (`cohort2-power`) is for everyday and read-only work: `docker push`, Bedrock `slow` and eval runs, Logs queries. Admin (`cohort2-admin`) is used only for `terraform apply`, `terraform destroy` and `aws ecs run-task`, because those create or pass IAM roles, and only on Niraj's explicit go-ahead each time. There is no default profile, so a command without `--profile` fails instead of running under the wrong role.
 - **Rollback:** re-run the task definition revision pinned to the previous digest. Tags are immutable in ECR, so a digest cannot change under us.
 - **Teardown (scope item 4):** `terraform destroy` removes everything, including the ECR repo (`force_delete = true`) and the secret (`recovery_window_in_days = 0`). The NAT gateway lives in its own Terraform module behind a variable, so it can be destroyed on its own right after the anthropic demo. The next day, check the Billing console for leftovers.
 
@@ -356,7 +367,8 @@ The per-milestone test-first backlogs are in §13.
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Bedrock Claude model needs a cross-region inference profile | High | Medium: IAM must list the profile ARN and model ARNs in each region of the profile; endpoint policy changes | Check in M6 before writing the policy. Document why the extra ARNs are still least privilege |
+| Bedrock Sonnet 5.5 needs a cross-region inference profile | Confirmed 2026-12-08 (the account lists the model as inference-profile only) | Medium: IAM and the endpoint policy list four ARNs, not one (§9); the regional profile costs 10% more than the API (§4) | Document why the four ARNs are still least privilege. Still unproven until the first invoke: that no account policy blocks Bedrock in us-east-2 or us-west-2, where the profile can route |
+| Another team's resources are changed or deleted by our commands (shared account) | Low | High | Prefix on every name, with a fast test that every resource name starts with it; no cleanup command outside the prefix; Admin role only for the three commands in §10 |
 | Bedrock model access not approved in time | Low | Medium | Request access in M0, not M6 |
 | Julian's air-gap proof (M4) and CI image step wait on Niraj's Dockerfile (M5) | Medium | Medium | Niraj does the Dockerfile first in M5, right after the shared foundation |
 | Bedrock leg of the eval needs AWS access Julian doesn't hold | Medium | Low | The harness is backend-agnostic; Niraj runs the Bedrock leg and commits the results file |
@@ -370,7 +382,7 @@ The per-milestone test-first backlogs are in §13.
 - Intake runs alone with `uw run <file> --step intake` and needs no other agent's output.
 - The `LLMClient` port is the only place the LLM is called. No direct SDK calls elsewhere in intake. Checked in M0.
 - `RawApplication` JSON format is as in the three Week 8 app files.
-- AWS region is us-east-1, and Niraj has an AWS account with permission to create IAM roles and VPCs.
+- AWS region is us-east-1. The account is the shared cohort account, and Niraj's Admin role there can create IAM roles and VPCs under our prefix (to be confirmed with the cohort admin, along with any permissions boundary).
 - Docker Desktop is installed on Julian's Mac (on-prem) and on Niraj's machine (image build and push).
 - Week 8 code is brought into this repo as a vendored copy (§14).
 
@@ -454,10 +466,13 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `image_build_excludes_env_file` (CI check)
 - `image_default_user_is_not_root`
 - `execution_policy_actions_equal_expected_set`
-- `execution_policy_resources_contain_no_wildcard_except_get_authorization_token`
+- `execution_policy_resource_wildcards_equal_allowed_exceptions` (the two in §9, D10)
+- `execution_role_bedrock_variant_cannot_read_secret`
 - `task_role_anthropic_variant_has_no_statements`
 - `security_group_has_no_ingress_rules`
-- `all_resources_have_project_tag`
+- `bedrock_route_table_has_no_default_route`
+- `all_resources_have_cohort_team_project_tags`
+- `all_resource_names_start_with_prefix`
 - (infra) `terraform validate` passes
 
 **M6 (Niraj)**
@@ -465,8 +480,9 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `bedrock_complete_parses_converse_response`
 - `bedrock_complete_with_throttling_error_retries_then_raises`
 - `bedrock_complete_with_access_denied_raises_without_retry`
-- `task_role_bedrock_variant_allows_only_invoke_model_on_one_arn`
-- `pricing_for_bedrock_model_id_returns_configured_price`
+- `task_role_bedrock_variant_allows_only_invoke_model_on_listed_arns`
+- `bedrock_endpoint_policy_resources_equal_task_role_resources`
+- `pricing_for_bedrock_profile_id_returns_configured_price`
 - `build_llm_with_backend_bedrock_returns_bedrock_llm`
 - `test_real_bedrock_complete_returns_text` (slow)
 
@@ -493,6 +509,20 @@ Only Julian and Niraj can make these. A recommendation is given for each. Decide
 | D8 | Budget cap (Niraj's AWS account) | $5 / $10 / other | **$10** with alerts at $5 and $10 |
 | D9 | Deadline | | Needed to date the milestones |
 
+### Proposed by Niraj for the AWS half, waiting for Julian's agreement
+
+The text above already reads as if these are agreed, so the PR that adds them is the place to object. Each changes a rule or a number that both halves rely on.
+
+| # | Decision | Options | Recommendation |
+|---|---|---|---|
+| D10 | CloudWatch log-stream wildcard | Keep "no `*` except `ecr:GetAuthorizationToken`" and fail to ship logs / allow one more named exception / use the managed execution policy | **One more named exception**: `:log-stream:*` on the one log group. `PutLogEvents` acts on a stream, and stream names carry the task id. `CLAUDE.md` and S4 name both exceptions, and a test holds the exact set |
+| D11 | Execution roles and private subnets | One of each (as the diagram shows) / two of each | **Two execution roles**, so the Bedrock variant cannot read the Anthropic secret. **Two private subnets**, so the Bedrock path has no default route even while the NAT is up, and one variable removes everything internet-facing. Cost: none (roles are free; endpoints serve both subnets) |
+| D12 | Bedrock model id and price | Bare model id (not callable) / `us.` profile / `global.` profile | **`us.anthropic.claude-sonnet-5-5`** at $2.20 / $11 per million tokens. It keeps data in the US. The global profile is 10% cheaper ($2 / $10) but can route anywhere, which weakens the residency argument in the write-up. Effect on the eval: Bedrock and the API are the same model at different prices, so the cost column differs by 10% with no quality reason |
+| D13 | Shared-account naming | No convention / prefix and tags | **Prefix `cohort2-teamjulian-underwriting`** on every named resource, and tags `Cohort=cohort2`, `Team=teamjulian`, `Project=underwriting`. The log group becomes `/cohort2-teamjulian-underwriting/intake`. This replaces `project=week9-agent-deploy` |
+| D14 | Which AWS role runs what | Admin for everything / Power User by default, Admin for three commands | **Power User by default; Admin only for `terraform apply`, `terraform destroy` and `aws ecs run-task`**, each on Niraj's go-ahead (§10). That Power User cannot create or pass IAM roles is how the AWS managed policy works; the permission set in this account has not been read yet. Open: `terraform plan` reads IAM roles once they exist, which Power User may not allow; if so, plan joins the Admin list |
+
+Not changed here and still open with the cohort admin, because the account is shared: who owns the budget alarm (§4, §7, D8 assume Niraj's own account), whether the tags are activated for cost allocation, and whether a permissions boundary applies to roles we create.
+
 ---
 
 ## Rubric coverage
@@ -517,10 +547,10 @@ Audit of this plan against each rubric line. "Covered" means the plan names the 
 
 | # | Screenshot | What to capture | Milestone | Owner |
 |---|---|---|---|---|
-| 1 | IAM role and policy | IAM console: execution role and both task roles, with policy JSON expanded and trust policy | M5 (after `-target=module.iam`), updated in M6 | Niraj |
+| 1 | IAM role and policy | IAM console: both execution roles and both task roles, with policy JSON expanded and trust policy | M5 (after `-target=module.iam`), updated in M6 | Niraj |
 | 2 | Build, push, deploy | One terminal: `docker buildx build`, `docker push` (digest shown), `terraform apply` summary, `aws ecs run-task`, `aws ecs describe-tasks` with role ARNs and `lastStatus` | M5 | Niraj |
 | 3 | AWS run output | CloudWatch log stream for the task: `input_sha256`, the `ApplicantProfile`, `run_complete` exit 0, cost line; one run per AWS variant | M5, M6 | Niraj |
-| 4 | Networking config | VPC console: private subnet and its route table (local + S3 gateway only); task SG (no inbound, 443 out); endpoint list; NAT shown as temporary for the anthropic variant | M5 | Niraj |
+| 4 | Networking config | VPC console: the `private-bedrock` subnet and its route table (local + S3 gateway only); the `private-anthropic` subnet's route table while the NAT is up; task SG (no inbound, 443 out); endpoint list; NAT shown as temporary for the anthropic variant | M5 | Niraj |
 | 5 | Ollama setup and modified code | `ollama --version`, `ollama list` showing `llama3.2:3b`; `docker network inspect uw-airgap` showing `Internal: true`; the `OllamaLLM` adapter and the `build_llm` change | M3, M4 | Julian |
 | 6 | On-prem run output | Terminal: same `input_sha256`, the `ApplicantProfile`, air-gap probe output (external fails, Ollama OK) | M4 | Julian |
 | 7 | Deployment doc | `docs/DEPLOYMENT.md` exported, following the outline below | M8 | Both |
@@ -548,7 +578,7 @@ Before export, check every screenshot for keys, account IDs you would rather mas
 
 ## Extended scope checklist
 
-- [ ] 1. `BedrockLLM` backend; task role with `bedrock:InvokeModel` on one ARN; VPC endpoints, no NAT on that path
+- [ ] 1. `BedrockLLM` backend; task role with `bedrock:InvokeModel` on the inference profile and its three model ARNs; VPC endpoints, no NAT on that path
 - [ ] 2. Eval harness: 3 apps × all backends; field accuracy, retries, latency, cost
 - [ ] 3. Air-gap proof: agent container on an internal Docker network, reaching only Ollama
 - [ ] 4. IaC for IAM, VPC, SG, ECR, task definitions, with teardown
