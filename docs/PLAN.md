@@ -234,7 +234,7 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 | **Total** | | **~$3.45** |
 
 ### Measurement, controls and reporting
-- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M1 adds the Sonnet 5.5 entry, M3 adds the Ollama model ($0), and M6 adds the Bedrock model ID. This keeps the "fail loudly" behaviour.
+- **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 adds the Sonnet 5.5 entry (the baseline run needs it), M3 adds the Ollama model ($0), and M6 adds the Bedrock model ID. This keeps the "fail loudly" behaviour.
 - **Tagging:** all Terraform resources carry `project=week9-agent-deploy`, `owner=<name>`, `env=lab`, so Cost Explorer can filter on them.
 - **Controls:** an AWS Budget of **$10/month** with email alerts at 50% and 100% (amount to be confirmed, §14). An Anthropic Console spend limit on the key. The eval harness refuses to start if its projected cost is over a `--max-cost-usd` flag (default $1).
 - **CI cost:** CI never calls a paid model. Slow tests (`-m slow`) run only locally.
@@ -379,7 +379,7 @@ Rubric-critical milestones are marked **(R)**. After the shared foundation (M0 t
 | # | Owner | Milestone | Scope item | Screenshots | Depends on |
 |---|---|---|---|---|---|
 | M0 | Julian + Niraj | Vendor the intake slice of `underwriting` from Julian's local Week 8 project (no other agents, mock sources or their models and ports); intake runs locally on the test input; Sonnet 5.5 baseline; expected profiles labelled; test input frozen; request Bedrock model access | Base (R) | | |
-| M1 | Julian + Niraj | Swap layer: `UW_LLM_BACKEND` selection in `build_llm`, model ID from config (Sonnet 5.5 default), pricing entry for Sonnet 5.5 | Base (R) | | M0 |
+| M1 | Julian + Niraj | Swap layer: `UW_LLM_BACKEND` selection in `build_llm`, model ID from config (Sonnet 5.5 default; its price entry landed in M0) | Base (R) | | M0 |
 | M2 | Julian + Niraj | PII redaction log filter | Extra 5 | | M0 |
 | M3 | Julian | `OllamaLLM` adapter; native on-prem run (GitHub Actions CI for lint, types and fast tests already runs from `.github/workflows/ci.yml`) | Base (R) | 5, 6 | M1 |
 | M4 | Julian | Air-gap proof on internal Docker network; CI image checks | Extra 3, extra 6 | 5 (extended), 6 | M3, Dockerfile from M5 |
