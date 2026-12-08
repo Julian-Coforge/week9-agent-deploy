@@ -21,6 +21,8 @@ class ModelPrice:
 PRICES: dict[str, ModelPrice] = {
     "claude-opus-5-5": ModelPrice(input_usd_per_million=4.00, output_usd_per_million=20.00),
     "claude-haiku-5-5": ModelPrice(input_usd_per_million=0.10, output_usd_per_million=0.50),
+    # Week 9 default for the Anthropic API and Bedrock backends (PLAN.md). Cached 2026-11-03.
+    "claude-sonnet-5-5": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00),
     # Azure OpenAI provider fallback (M14): models a fallback deployment may run.
     "gpt-4o-mini": ModelPrice(input_usd_per_million=0.15, output_usd_per_million=0.60),
     "gpt-4.1-mini": ModelPrice(input_usd_per_million=0.40, output_usd_per_million=1.60),

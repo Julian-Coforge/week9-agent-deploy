@@ -13,6 +13,11 @@ def test_call_cost_usd_haiku_matches_published_rates() -> None:
     assert call_cost_usd("claude-haiku-5-5", 800, 300) == pytest.approx(0.00023)
 
 
+def test_call_cost_usd_sonnet_matches_published_rates() -> None:
+    # The Week 9 default model (PLAN.md). 712 x $2/1M + 214 x $10/1M = 0.001424 + 0.00214
+    assert call_cost_usd("claude-sonnet-5-5", 712, 214) == pytest.approx(0.003564)
+
+
 def test_call_cost_usd_zero_tokens_costs_nothing() -> None:
     assert call_cost_usd("claude-opus-5-5", 0, 0) == 0.0
 

@@ -86,3 +86,9 @@ file = "tests/test_style_guard.py"
 old = '''    "httpx",
     "httpx2",'''
 new = '''    "httpx2",'''
+
+[[mutation]]
+name = "Sonnet 5.5 is priced at its published rate"
+file = "src/underwriting/observability/pricing.py"
+old = '"claude-sonnet-5-5": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00)'
+new = '"claude-sonnet-5-5": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=1.00)'
