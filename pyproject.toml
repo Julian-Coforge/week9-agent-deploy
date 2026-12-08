@@ -103,9 +103,8 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
-# Floor = the measured value, and it only moves up. 2026-12-08: 100, with the package still
-# a placeholder. M0 vendors the Week 8 package: measure it with `make test` and set the
-# floor to that number, with the date, in the same PR.
+# Floor = the measured value, and it only moves up. 2026-12-08: 100, measured with `make test`
+# after M0 vendored the intake slice (423 statements, 50 branches, none missed).
 fail_under = 100
 exclude_also = [
     "if TYPE_CHECKING:",
