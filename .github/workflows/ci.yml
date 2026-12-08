@@ -49,6 +49,26 @@ jobs:
       - name: Dependency audit
         run: make audit
 
+  mutation:
+    name: Mutation check (each guard fails when broken)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: quality
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: make install
+
+      # Applies each break in mutations.toml and fails if the fast tests still pass.
+      - name: Mutation check
+        run: make mutation
+
   terraform:
     name: Terraform fmt and validate
     runs-on: ubuntu-latest

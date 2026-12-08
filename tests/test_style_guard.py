@@ -224,3 +224,18 @@ def test_import_scanner_sees_every_import_form(source: str, forbidden: str) -> N
 )
 def test_import_scanner_allows_core_and_unrelated_imports(source: str) -> None:
     assert _forbidden_imports(source, "underwriting.agents") == []
+
+
+# ---------- the assertion counter itself ----------
+def test_assert_counter_when_test_has_no_assertion_reports_it(tmp_path: Path) -> None:
+    sample = tmp_path / "test_sample.py"
+    sample.write_text("def test_nothing() -> None:\n    value = 1\n")
+
+    assert _tests_with_wrong_assert_count(sample) == ["test_nothing"]
+
+
+def test_assert_counter_when_test_has_two_assertions_reports_it(tmp_path: Path) -> None:
+    sample = tmp_path / "test_sample.py"
+    sample.write_text("def test_both() -> None:\n    assert 1\n    assert 2\n")
+
+    assert _tests_with_wrong_assert_count(sample) == ["test_both"]

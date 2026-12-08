@@ -1,0 +1,45 @@
+# Deliberate breaks of the rules that must never silently stop working. `make mutation`
+# applies each one and fails if the fast tests still pass (see the mutation-check skill).
+# Add a mutation in the same branch as every new guardrail. A survivor is a missing test.
+# The stale test is left out: it fails on any applied mutation, which would hide every survivor.
+test_command = [
+    ".venv/bin/python", "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider",
+    "--deselect", "tests/unit/test_mutations_not_stale.py",
+]
+timeout_seconds = 120
+
+[[mutation]]
+name = "fast tests cannot open a connection"
+file = "tests/conftest.py"
+old = 'monkeypatch.setattr(socket.socket, "connect", _blocked)'
+new = 'pass'
+
+[[mutation]]
+name = "fast tests cannot resolve a hostname"
+file = "tests/conftest.py"
+old = 'monkeypatch.setattr(socket, "getaddrinfo", _blocked)'
+new = 'pass'
+
+[[mutation]]
+name = "fast tests cannot see an exported API key"
+file = "tests/conftest.py"
+old = 'monkeypatch.delenv(name)'
+new = 'pass'
+
+[[mutation]]
+name = "core may not import an edge or a vendor SDK"
+file = "tests/test_style_guard.py"
+old = 'if any(name == forbidden or name.startswith(f"{forbidden}.") for name in names)'
+new = 'if False'
+
+[[mutation]]
+name = "a test with no assertion is rejected"
+file = "tests/test_style_guard.py"
+old = 'if _assertion_count(f) != 1'
+new = 'if _assertion_count(f) > 1'
+
+[[mutation]]
+name = "a test with two assertions is rejected"
+file = "tests/test_style_guard.py"
+old = 'if _assertion_count(f) != 1'
+new = 'if _assertion_count(f) < 1'

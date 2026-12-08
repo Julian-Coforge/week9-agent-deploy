@@ -6,7 +6,7 @@ VENV   ?= .venv
 BIN    := $(VENV)/bin
 IMAGE  ?= week9-intake:local
 
-.PHONY: help install setup fmt lint typecheck test test-slow audit check tf-check image clean
+.PHONY: help install setup fmt lint typecheck test test-slow audit check mutation tf-check image clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -29,7 +29,7 @@ lint: ## Format check and lint (no changes)
 	$(BIN)/ruff check .
 
 typecheck: ## mypy --strict
-	$(BIN)/mypy --strict src tests
+	$(BIN)/mypy --strict src tests scripts
 
 test: ## Fast, free tests with the branch-coverage floor (no network, no paid calls)
 	$(BIN)/pytest -rs --cov --cov-report=term-missing
@@ -41,6 +41,9 @@ audit: ## Known-vulnerability scan of installed dependencies
 	$(BIN)/pip-audit --skip-editable
 
 check: lint typecheck test audit ## Everything the CI quality job runs
+
+mutation: ## Break each guarded rule in mutations.toml and check the fast tests notice
+	$(BIN)/python scripts/mutation_check.py
 
 tf-check: ## terraform fmt and validate (needs terraform installed)
 	terraform -chdir=infra/terraform fmt -check -recursive
