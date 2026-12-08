@@ -36,7 +36,7 @@ Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is t
 |---|---|
 | `make test` | fast tests (default `-m "not slow and not eval"`) with the branch-coverage floor |
 | `make mutation` | breaks each rule in `mutations.toml` and checks the fast tests fail |
-| `make test-slow` | tests marked `slow` against real local services |
+| `make test-slow` | tests marked `slow` against real local services, leaving out paid `eval` tests |
 | `pytest -m eval` | paid model calls, manual only |
 
 Fast tests cannot open a connection or see `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables

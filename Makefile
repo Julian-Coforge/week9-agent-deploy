@@ -35,8 +35,8 @@ typecheck: ## mypy --strict, then pyright strict (the checker Pylance runs in th
 test: ## Fast, free tests with the branch-coverage floor (no network, no paid calls)
 	$(BIN)/pytest -rs --cov --cov-report=term-missing
 
-test-slow: ## Tests against real Ollama / Bedrock / Docker (local only)
-	$(BIN)/pytest -m slow -rs
+test-slow: ## Tests against real Ollama / Bedrock / Docker (local only, never paid models)
+	$(BIN)/pytest -m "slow and not eval" -rs
 
 audit: ## Known-vulnerability scan of installed dependencies
 	$(BIN)/pip-audit --skip-editable
