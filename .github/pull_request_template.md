@@ -9,7 +9,7 @@
 ## Definition of done (PLAN.md §13)
 
 - [ ] Tests written first, seen failing for the right reason, then passing
-- [ ] Tests meet the `aaa-unit-testing` checklist (one assert, behaviour names, fakes not mocks)
+- [ ] Tests meet the `aaa-unit-testing` checklist (one behaviour and few asserts per test, behaviour names, fakes not mocks)
 - [ ] `make check` passes locally
 - [ ] Cost and trace data visible in logs for any run in this PR
 - [ ] No secrets, account IDs or unredacted PII in code, logs or screenshots

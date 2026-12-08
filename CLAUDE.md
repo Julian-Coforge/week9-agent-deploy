@@ -20,7 +20,7 @@ Use them on every task. Do not substitute personal variants.
 | Skill | Use for |
 |---|---|
 | `production-code-standards` | Planning, writing and reviewing any code: pure core, thin edges, injected deps, one adapter per vendor, prompts module, typed and named code |
-| `aaa-unit-testing` | Every test: TDD loop, one assert per test, `test_<unit>_<condition>_<expected>`, fakes over mocks, `slow`/`eval` markers, strict xfail |
+| `aaa-unit-testing` | Every test: TDD loop, one behaviour and few asserts per test (four at most), `test_<unit>_<condition>_<expected>`, fakes over mocks, `slow`/`eval` markers, strict xfail |
 | `fde-engineering-patterns` | Choosing patterns (resilience, config, observability, security). Pick the smallest set that addresses the forces |
 
 ## Commands

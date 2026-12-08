@@ -288,7 +288,7 @@ No paging or on-call: there is no live service.
 | Evaluation | `eval` | 3 apps × 3 backends × 3 repeats against expected profiles | Real backends, run manually |
 
 **Test-driven development.** All production code in this repo is written test-first, following the `aaa-unit-testing` TDD loop:
-1. **Red:** name the next behaviour as `unit_condition_expected`, write one Arrange-Act-Assert test with one assert, run it, and confirm it fails for the right reason (not an import error).
+1. **Red:** name the next behaviour as `unit_condition_expected`, write one Arrange-Act-Assert test with as few asserts as the behaviour needs (one is the ideal, four the limit), run it, and confirm it fails for the right reason (not an import error).
 2. **Green:** write the least code that passes, then run `pytest -m "not slow"`.
 3. **Refactor** while green.
 4. When a unit is done, add its `test_real_` slow twin against the real dependency.
