@@ -6,7 +6,7 @@ short and change it by PR like any other code.
 ## Project
 
 Week 9 lab: deploy the **intake agent** from the Week 8 underwriting pipeline three ways
-behind one `LLMClient` port: Anthropic API and Bedrock on AWS (ECR + ECS/Fargate), and
+behind one `LLMClient` port: OpenAI API and Bedrock on AWS (ECR + ECS/Fargate), both on GPT-6.2 Sol, and
 Ollama on a simulated air-gapped on-prem network. Source of truth: `docs/PLAN.md`.
 
 - **Julian** owns on-prem: `OllamaLLM`, `onprem/`, air-gap proof, eval harness, CI.
@@ -50,8 +50,8 @@ make tf-check     # terraform fmt + validate
 
 **Code**
 - Layout: `src/underwriting/` (vendored Week 8 intake slice only), new adapters in `src/underwriting/adapters/`, prompts in `src/underwriting/prompts/`. Dependencies go in `pyproject.toml` with exact pins; there is no `requirements.txt`.
-- The core (`domain`, `agents`, `pipeline`) never imports `adapters`, `cli`, `anthropic`, `boto3` or `botocore`. `tests/test_style_guard.py` enforces this and the AAA rules.
-- Backend is chosen only in `cli.build_llm` via `UW_LLM_BACKEND=anthropic|bedrock|ollama`.
+- The core (`domain`, `agents`, `pipeline`) never imports `adapters`, `cli`, `anthropic`, `openai`, `boto3` or `botocore`. `tests/test_style_guard.py` enforces this and the AAA rules.
+- Backend is chosen only in `cli.build_llm` via `UW_LLM_BACKEND=openai|bedrock|ollama` (`anthropic` until M1b replaces it).
 - Every LLM call logs `model_id`, tokens, `cost_usd`, `backend`, `run_id`. Unpriced models must fail loudly.
 
 **Security and cost**

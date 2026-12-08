@@ -6,7 +6,7 @@ flowchart LR
 
   subgraph DEV["Developer workstation and CI"]
     direction TB
-    SRC["week9-agent-deploy repo<br/>vendored Week 8 'underwriting' pkg<br/>intake agent + LLMClient port<br/>Anthropic | Bedrock | Ollama adapters"]
+    SRC["week9-agent-deploy repo<br/>vendored Week 8 'underwriting' pkg<br/>intake agent + LLMClient port<br/>OpenAI | Bedrock | Ollama adapters"]
     GHA["GitHub Actions CI<br/>ruff, mypy, pytest -m 'not slow'<br/>terraform validate, pip-audit<br/>docker build + image checks<br/>(no AWS credentials)"]
     TF["Terraform<br/>IAM, VPC, SG, endpoints,<br/>ECR, task definitions<br/>apply / destroy"]
     BUILD["docker buildx build<br/>tag = git SHA"]
@@ -17,8 +17,8 @@ flowchart LR
   subgraph AWS["AWS account, us-east-1"]
     direction TB
     subgraph IAM["IAM (least privilege)"]
-      EXR["Execution role<br/>ecr pull: 1 repo<br/>logs:PutLogEvents: 1 log group<br/>secretsmanager:GetSecretValue: 1 secret (anthropic variant only)"]:::role
-      TRA["Task role, anthropic variant<br/>no permissions"]:::role
+      EXR["Execution role<br/>ecr pull: 1 repo<br/>logs:PutLogEvents: 1 log group<br/>secretsmanager:GetSecretValue: 1 secret (openai variant only)"]:::role
+      TRA["Task role, openai variant<br/>no permissions"]:::role
       TRB["Task role, bedrock variant<br/>bedrock:InvokeModel: 1 model ARN"]:::role
     end
     ECR[("ECR repo<br/>immutable tags<br/>scan on push")]
@@ -29,16 +29,16 @@ flowchart LR
         SG{{"Task SG<br/>inbound: none<br/>outbound: 443 only"}}:::sec
         VPCE["Interface endpoints<br/>ecr.api, ecr.dkr, logs,<br/>secretsmanager, bedrock-runtime<br/>+ S3 gateway endpoint"]:::sec
       end
-      subgraph PUB["Public subnet (anthropic demo only)"]
+      subgraph PUB["Public subnet (openai demo only)"]
         NAT["NAT gateway<br/>temporary, destroyed after demo"]:::temp
       end
     end
     CW[("CloudWatch Logs<br/>/week9/intake, 7-day retention<br/>JSON logs + spans, redacted")]
-    SM[("Secrets Manager<br/>ANTHROPIC_API_KEY")]
-    BR["Amazon Bedrock<br/>Claude Sonnet 5.5 (same model as API)"]
+    SM[("Secrets Manager<br/>OPENAI_API_KEY")]
+    BR["Amazon Bedrock<br/>GPT-6.2 Sol (same model as API)"]
   end
 
-  ANT["Anthropic API<br/>Claude Sonnet 5.5"]:::ext
+  OAI["OpenAI API<br/>GPT-6.2 Sol"]:::ext
 
   subgraph ONPREM["Simulated on-prem: Mac + Docker"]
     direction TB
@@ -47,7 +47,7 @@ flowchart LR
       AGENT["intake container<br/>UW_LLM_BACKEND=ollama<br/>OLLAMA_HOST=http://ollama:11434"]
       OLL["Ollama container<br/>llama3.2:3b"]
     end
-    PROBE["Air-gap probe<br/>curl api.anthropic.com: FAIL<br/>pip install: FAIL<br/>ollama /api/tags: OK"]:::sec
+    PROBE["Air-gap probe<br/>curl api.openai.com: FAIL<br/>pip install: FAIL<br/>ollama /api/tags: OK"]:::sec
     TARBALL --> AGENT
     TARBALL --> OLL
     AGENT -- "HTTP 11434" --> OLL
@@ -61,12 +61,12 @@ flowchart LR
   ECR -- "image pull via endpoints" --> VPCE
   VPCE --> TASK
   EXR -. "assumed by ECS agent" .-> TASK
-  TRA -. "anthropic variant" .-> TASK
+  TRA -. "openai variant" .-> TASK
   TRB -. "bedrock variant" .-> TASK
   SG --- TASK
   TASK -- "logs via endpoint" --> CW
-  TASK -- "secret at start (anthropic only)" --> SM
+  TASK -- "secret at start (openai only)" --> SM
   TASK -- "bedrock variant: PrivateLink, no NAT" --> BR
-  TASK -- "anthropic variant: HTTPS" --> NAT
-  NAT --> ANT
+  TASK -- "openai variant: HTTPS" --> NAT
+  NAT --> OAI
   BUILD -. "docker save" .-> TARBALL
