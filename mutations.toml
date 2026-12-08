@@ -98,3 +98,27 @@ name = "an expected profile never holds the full national ID"
 file = "eval/expected/app_001_low_risk.json"
 old = '"national_id": "***-**-6789"'
 new = '"national_id": "123-45-6789"'
+
+[[mutation]]
+name = "only the Anthropic adapter imports the Anthropic SDK"
+file = "tests/test_style_guard.py"
+old = 'imported == module or imported.startswith(f"{module}.")'
+new = 'False'
+
+[[mutation]]
+name = "an unknown backend is rejected"
+file = "src/underwriting/cli.py"
+old = 'if backend not in backends:'
+new = 'if False:'
+
+[[mutation]]
+name = "the backend defaults to the Anthropic API"
+file = "src/underwriting/cli.py"
+old = 'DEFAULT_BACKEND = "anthropic"'
+new = 'DEFAULT_BACKEND = "ollama"'
+
+[[mutation]]
+name = "the model defaults to Sonnet 5.5"
+file = "src/underwriting/cli.py"
+old = 'DEFAULT_MODEL = "claude-sonnet-5-5"'
+new = 'DEFAULT_MODEL = "claude-opus-5-5"'
