@@ -1,0 +1,11 @@
+# Proposes updates to the exact pins in pyproject.toml and to the actions CI uses.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -32,24 +32,42 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install
-        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
-
+      # Every step is a Makefile target, so CI and `make check` run the same commands.
       # Ordered fast to slow so the cheapest failure is reported first.
-      - name: Format check
-        run: ruff format --check .
+      - name: Install
+        run: make install
 
-      - name: Lint
-        run: ruff check .
+      - name: Format check and lint
+        run: make lint
 
       - name: Type check
-        run: mypy --strict src tests
+        run: make typecheck
 
       - name: Fast tests (no network, no paid calls)
-        run: pytest -m "not slow and not eval" -rs
+        run: make test
 
       - name: Dependency audit
-        run: pip-audit --skip-editable
+        run: make audit
+
+  mutation:
+    name: Mutation check (each guard fails when broken)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: quality
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: make install
+
+      # Applies each break in mutations.toml and fails if the fast tests still pass.
+      - name: Mutation check
+        run: make mutation
 
   terraform:
     name: Terraform fmt and validate

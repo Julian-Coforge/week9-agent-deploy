@@ -39,13 +39,11 @@ src = ["src", "tests"]
 extend-exclude = [".claude"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT"]
+# PGH rejects a bare `# noqa` or `# type: ignore`: every ignore names its rule.
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "ANN", "PT", "PGH"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["underwriting", "tests"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/**" = ["ANN401"]
 
 # ---------- mypy ----------
 [tool.mypy]
@@ -53,6 +51,7 @@ python_version = "3.12"
 strict = true
 mypy_path = "src"
 explicit_package_bases = true
+enable_error_code = ["ignore-without-code"]
 # Add plugins = ["pydantic.mypy"] in M0, once pydantic is a dependency.
 
 # ---------- pytest ----------
@@ -62,6 +61,8 @@ pythonpath = ["src", "."]
 # Default run is the fast, free suite. Override with -m slow or -m eval.
 addopts = "--strict-markers --import-mode=importlib -m 'not slow and not eval'"
 xfail_strict = true
+# A warning nobody acts on hides the one that matters.
+filterwarnings = ["error"]
 markers = [
     "slow: needs a real external resource (local Ollama, real Bedrock, Docker); run locally only",
     "eval: calls a paid model; run manually, never in CI",
@@ -74,6 +75,10 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
+# Floor = the measured value, and it only moves up. 2026-12-08: 100, with the package still
+# a placeholder. M0 vendors the Week 8 package: measure it with `make test` and set the
+# floor to that number, with the date, in the same PR.
+fail_under = 100
 exclude_also = [
     "if TYPE_CHECKING:",
     "\\.\\.\\.",

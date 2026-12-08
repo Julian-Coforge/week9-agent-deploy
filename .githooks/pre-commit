@@ -2,6 +2,7 @@
 # Enabled by `make setup` (git config core.hooksPath .githooks).
 # 1. Refuse commits on main: every change goes through a branch and a PR.
 # 2. Run the same format and lint checks CI runs first, so cheap failures stay local.
+# 3. Refuse staged secret, key, state and oversized files (tests/unit/test_repo_hygiene.py).
 set -euo pipefail
 
 branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
@@ -11,9 +12,11 @@ if [ "$branch" = "main" ]; then
   exit 1
 fi
 
-if command -v ruff >/dev/null 2>&1; then
-  ruff format --check .
-  ruff check .
+# The tools live in .venv (make setup); a commit does not need it activated.
+if [ -x .venv/bin/ruff ]; then
+  .venv/bin/ruff format --check .
+  .venv/bin/ruff check .
+  .venv/bin/pytest -q --no-header -p no:cacheprovider tests/unit/test_repo_hygiene.py
 else
-  echo "pre-commit: ruff not found; activate .venv (make setup) to run checks." >&2
+  echo "pre-commit: .venv not found; run make setup to enable the checks." >&2
 fi
