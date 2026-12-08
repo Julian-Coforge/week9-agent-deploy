@@ -1,6 +1,6 @@
 # week9-agent-deploy
 
-Week 9 lab: deploy the intake agent from the Week 8 multi-agent underwriting pipeline to AWS (ECR + ECS/Fargate, Anthropic API and Bedrock variants) and to a simulated air-gapped on-prem environment (Ollama), then document and compare both. See [docs/PLAN.md](docs/PLAN.md).
+Week 9 lab: deploy the intake agent from the Week 8 multi-agent underwriting pipeline to AWS (ECR + ECS/Fargate, OpenAI API and Bedrock variants, both on GPT-6.2 Sol) and to a simulated air-gapped on-prem environment (Ollama), then document and compare both. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Setup (same on both machines)
 
@@ -24,9 +24,9 @@ uw run docs/test_input.json --step intake
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `UW_LLM_BACKEND` | `anthropic` | `anthropic` today; `ollama` arrives in M3 and `bedrock` in M6. Any other value fails with a `ValueError`. |
-| `UNDERWRITING_MODEL` | `claude-sonnet-5-5` | Model ID passed to the backend. It must have a price in `observability/pricing.py`. |
-| `UNDERWRITING_EFFORT` | `low` | Anthropic effort level. |
+| `UW_LLM_BACKEND` | `openai` | `openai` today (the OpenAI Responses API, key in `OPENAI_API_KEY`); `ollama` arrives in M3 and `bedrock` in M6. Any other value fails with a `ValueError`. |
+| `UNDERWRITING_MODEL` | `gpt-6.2-sol` | Model ID passed to the backend. It must have a price in `observability/pricing.py`. |
+| `UNDERWRITING_EFFORT` | `low` | Reasoning effort: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. GPT-6.2 Sol rejects `none`. |
 
 Each run prints the profile, then the model, token counts and cost for every call. Stdout is the log stream on Fargate, so the printed profile and every log line pass through the PII redaction filter (PLAN.md §5): names, dates of birth, national IDs, emails, postcodes and the submitted text show as `[REDACTED]`.
 
@@ -70,7 +70,7 @@ Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is t
 | `make image-check` | the `slow` image tests against a built image (`IMAGE`, default `week9-intake:local`) |
 | `pytest -m eval` | paid model calls, manual only |
 
-Fast tests cannot open a connection or see `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables
+Fast tests cannot open a connection or see `OPENAI_*`, `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables
 (`tests/conftest.py`). A test that needs a real service is marked `slow` or `eval`. Warnings
 fail the run. When you add a guardrail, add a mutation for it to `mutations.toml` in the same branch.
 

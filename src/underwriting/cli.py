@@ -31,9 +31,9 @@ from underwriting.observability.redaction import (
 from underwriting.observability.usage import UsageRecorder
 from underwriting.ports import LLMClient
 
-DEFAULT_BACKEND = "anthropic"
-# Week 9 default for the Anthropic API and Bedrock backends (PLAN.md), not Week 8's Opus.
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_BACKEND = "openai"
+# Week 9 default for the OpenAI API backend (PLAN.md D15).
+DEFAULT_MODEL = "gpt-6.2-sol"
 DEFAULT_EFFORT = "low"
 REQUEST_TIMEOUT_SECONDS = 60.0
 
@@ -98,18 +98,18 @@ LLMBuilder = Callable[[str, float, Mapping[str, str]], LLMClient]
 """Builds one backend's client from ``(model, timeout_seconds, env)``."""
 
 
-def _anthropic_backend(
+def _openai_backend(
     model: str, timeout_seconds: float, env: Mapping[str, str]
 ) -> LLMClient:  # pragma: no cover - real network wiring, exercised by eval tests
     # Imported here so a backend's SDK is loaded only when that backend is chosen.
-    from underwriting.adapters.anthropic_llm import Effort, build_anthropic_llm
+    from underwriting.adapters.openai_llm import Effort, build_openai_llm
 
     effort = cast(Effort, env.get("UNDERWRITING_EFFORT", DEFAULT_EFFORT))
-    return build_anthropic_llm(model, timeout_seconds, effort)
+    return build_openai_llm(model, timeout_seconds, effort)
 
 
 # The Ollama (M3, WEE-8) and Bedrock (M6) adapters each add one entry here.
-BACKENDS: Mapping[str, LLMBuilder] = {"anthropic": _anthropic_backend}
+BACKENDS: Mapping[str, LLMBuilder] = {"openai": _openai_backend}
 
 
 def build_llm(
@@ -117,7 +117,7 @@ def build_llm(
     timeout_seconds: float = REQUEST_TIMEOUT_SECONDS,
     backends: Mapping[str, LLMBuilder] = BACKENDS,
 ) -> LLMClient:
-    """The one place the backend is chosen: ``UW_LLM_BACKEND``, default ``anthropic``.
+    """The one place the backend is chosen: ``UW_LLM_BACKEND``, default ``openai``.
 
     ``timeout_seconds`` bounds each request; the SDK's own default is far longer.
     An unknown backend fails loudly rather than falling back to a paid one.

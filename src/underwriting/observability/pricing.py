@@ -21,7 +21,7 @@ class ModelPrice:
 PRICES: dict[str, ModelPrice] = {
     "claude-opus-5-5": ModelPrice(input_usd_per_million=4.00, output_usd_per_million=20.00),
     "claude-haiku-5-5": ModelPrice(input_usd_per_million=0.10, output_usd_per_million=0.50),
-    # Week 9 default for the Anthropic API and Bedrock backends (PLAN.md). Cached 2026-11-03.
+    # The M0 baseline model (eval/baseline/app_003_anthropic.json). Cached 2026-11-03.
     "claude-sonnet-5-5": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00),
     # Azure OpenAI provider fallback (M14): models a fallback deployment may run.
     "gpt-4o-mini": ModelPrice(input_usd_per_million=0.15, output_usd_per_million=0.60),
@@ -30,6 +30,9 @@ PRICES: dict[str, ModelPrice] = {
     "gpt-5-mini": ModelPrice(input_usd_per_million=0.25, output_usd_per_million=2.00),
     "gpt-5-nano": ModelPrice(input_usd_per_million=0.05, output_usd_per_million=0.40),
     "gpt-6.1-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00),
+    # Week 9 default for the OpenAI API backend (PLAN.md D15, §4). Read 2026-12-08.
+    # Reasoning tokens bill as output and are inside the output count the API reports.
+    "gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00),
 }
 
 

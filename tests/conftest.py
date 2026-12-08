@@ -10,8 +10,9 @@ from typing import NoReturn
 
 import pytest
 
-# Variables that carry real keys or endpoints: Anthropic API, AWS / Bedrock, Ollama host.
-BLOCKED_ENV_PREFIXES = ("ANTHROPIC_", "AWS_", "OLLAMA_")
+# Variables that carry real keys or endpoints: OpenAI API, AWS / Bedrock, Ollama host.
+# ANTHROPIC_ stays blocked: the Week 8 key may still be exported in a developer's shell.
+BLOCKED_ENV_PREFIXES = ("OPENAI_", "ANTHROPIC_", "AWS_", "OLLAMA_")
 
 
 class NetworkBlockedError(RuntimeError):

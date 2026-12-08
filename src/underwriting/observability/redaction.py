@@ -10,7 +10,7 @@ Two layers, because each misses what the other catches:
 counted, never emitted raw.
 
 Python runs a logger's filters only for records logged on that logger, not for records
-that propagate up from child loggers (``anthropic``, ``httpx``). So ``install_redaction``
+that propagate up from child loggers (``openai``, ``httpx2``). So ``install_redaction``
 attaches the filter to each of the root logger's handlers, which every record reaches.
 """
 

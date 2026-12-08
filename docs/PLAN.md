@@ -442,10 +442,10 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 
 **M1 (shared)**
 - `build_llm_with_unknown_backend_raises_value_error`
-- `build_llm_with_backend_env_unset_defaults_to_anthropic`
-- `build_llm_with_model_env_unset_uses_sonnet_5_5` (default moves to GPT-6.2 Sol in M1b)
+- `build_llm_with_backend_env_unset_defaults_to_anthropic` (renamed `..._defaults_to_openai` in M1b)
+- `build_llm_with_model_env_unset_uses_sonnet_5_5` (renamed `..._uses_gpt_6_2_sol` in M1b)
 - `pricing_for_sonnet_5_5_returns_configured_price`: landed in M0 as `test_call_cost_usd_sonnet_matches_published_rates`
-- `test_only_the_anthropic_adapter_imports_the_anthropic_sdk` (architecture test, exact allowed set in `SDK_OWNERS`)
+- `test_only_the_anthropic_adapter_imports_the_anthropic_sdk` (architecture test, exact allowed set in `SDK_OWNERS`; replaced by the openai test in M1b)
 - Shape for M3 and M6: `build_llm(env, timeout_seconds, backends)` looks up `UW_LLM_BACKEND` in the `cli.BACKENDS` table. Each new adapter adds one entry, a builder taking `(model, timeout_seconds, env)`, and M6 adds a `boto3` row to `SDK_OWNERS`. M1b replaces the `anthropic` row with an `openai` row.
 
 **M2 (shared)**
@@ -458,17 +458,19 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `filter_when_redaction_raises_drops_line`
 - `redact_with_empty_message_returns_empty`
 
-**M1b (shared)**
+**M1b (shared)** Code landed on `feat/openai-adapter`. Still open: the paid GPT-6.2 Sol baseline run and the paid smoke test, which need `OPENAI_API_KEY`.
 - `openai_complete_maps_request_to_responses_payload` (model, instructions, input, `reasoning.effort=low`, `max_output_tokens`)
 - `openai_complete_parses_response_into_llm_response` (text and token counts, reasoning tokens counted as output)
-- `openai_complete_with_rate_limit_error_raises_transient_error`
-- `openai_complete_with_authentication_error_raises_permanent_error`
+- `openai_complete_with_rate_limit_error_raises_transient_error`: landed as the `rate-limit` case of `test_openai_complete_with_retryable_sdk_error_raises_transient_error`. A 429 with code `insufficient_quota` is `ProviderUnavailableError`, not transient
+- `openai_complete_with_authentication_error_raises_permanent_error` (`ProviderUnavailableError`, a `PermanentError`)
+- Every exported SDK error class has a reviewed category (`EXPECTED_SDK_ERRORS`), and each HTTP status is checked through the real SDK over a mocked transport
+- The request sets `store=False` (application text is personal data) and a strict JSON-schema format
 - `pricing_for_gpt_6_2_sol_returns_configured_price`
 - `build_llm_with_backend_env_unset_defaults_to_openai`
 - `build_llm_with_model_env_unset_uses_gpt_6_2_sol`
 - `test_only_the_openai_adapter_imports_the_openai_sdk` (replaces the anthropic `SDK_OWNERS` row; `openai` stays in `FORBIDDEN_IN_CORE`)
-- Isolation guard: fast tests cannot see `OPENAI_*` variables, as already holds for `ANTHROPIC_*`
-- `test_real_openai_complete_returns_text` (slow), then the paid baseline run recorded in `eval/baseline/`
+- Isolation guard: fast tests cannot see `OPENAI_*` variables, as already holds for `ANTHROPIC_*` (which stays blocked)
+- `test_real_openai_complete_returns_text` (`slow` and `eval`, in `tests/eval/test_real_openai.py`; written, not yet run), then the paid baseline run recorded in `eval/baseline/`
 
 **M3 (Julian)**
 - `ollama_complete_maps_request_to_chat_payload`

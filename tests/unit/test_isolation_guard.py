@@ -11,7 +11,7 @@ import pytest
 def exported_api_key() -> Iterator[None]:
     # Module scope runs before the function-scoped guard, like a key exported in the shell.
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("ANTHROPIC_API_KEY", "planted-not-a-real-key")
+        patch.setenv("OPENAI_API_KEY", "planted-not-a-real-key")
         yield
 
 
@@ -29,4 +29,4 @@ def test_fast_test_when_resolving_a_hostname_is_blocked() -> None:
 
 
 def test_fast_test_when_shell_exports_api_key_cannot_see_it(exported_api_key: None) -> None:
-    assert "ANTHROPIC_API_KEY" not in os.environ
+    assert "OPENAI_API_KEY" not in os.environ
