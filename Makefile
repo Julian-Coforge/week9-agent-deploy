@@ -1,20 +1,22 @@
 # One entry point so Julian, Niraj and CI run the same commands.
-# `make check` runs what the CI quality job runs, in the same order.
+# The CI quality job calls these targets, so local and CI cannot drift.
 
 PYTHON ?= python3
 VENV   ?= .venv
 BIN    := $(VENV)/bin
 IMAGE  ?= week9-intake:local
 
-.PHONY: help setup fmt lint typecheck test test-slow cov audit check tf-check image clean
+.PHONY: help install setup fmt lint typecheck test test-slow cov audit check tf-check image clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
-setup: ## Create .venv, install dev tools, enable the git hook
+install: ## Create .venv and install the pinned dev tools (what CI runs)
 	$(PYTHON) -m venv $(VENV)
 	$(BIN)/python -m pip install --upgrade pip
 	$(BIN)/pip install -e ".[dev]"
+
+setup: install ## install, then enable the git hook and create .env
 	git config core.hooksPath .githooks
 	@test -f .env || { cp .env.example .env; echo "Created .env from .env.example; fill in your keys."; }
 
