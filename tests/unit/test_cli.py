@@ -2,6 +2,7 @@
 
 import io
 import json
+import logging
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -14,12 +15,14 @@ from underwriting.cli import (
     EXIT_TRANSIENT_FAILURE,
     LLMBuilder,
     build_llm,
+    configure_logging,
     load_application,
     main,
     run_intake,
 )
 from underwriting.domain.errors import TransientError
 from underwriting.domain.models import RawApplication
+from underwriting.observability.redaction import REDACTED, PiiRedactionFilter
 from underwriting.ports import LLMClient
 
 APPLICATION = RawApplication(
@@ -64,6 +67,35 @@ def test_run_intake_masks_national_id_in_output() -> None:
     run_intake(APPLICATION, ScriptedLLM([EXTRACTION]), out)
 
     assert "123-45-6789" not in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Priya Raman", "1986-04-12", "02139", "123-45-6789"],
+    ids=["full_name", "date_of_birth", "property_postcode", "national_id"],
+)
+def test_run_intake_redacts_listed_pii_in_printed_profile(value: str) -> None:
+    out = io.StringIO()
+
+    run_intake(APPLICATION, ScriptedLLM([EXTRACTION]), out)
+
+    assert value not in out.getvalue()
+
+
+def test_run_intake_prints_redaction_marker_for_name() -> None:
+    out = io.StringIO()
+
+    run_intake(APPLICATION, ScriptedLLM([EXTRACTION]), out)
+
+    assert f'"full_name": "{REDACTED}"' in out.getvalue()
+
+
+def test_run_intake_failure_masks_pii_in_error_line() -> None:
+    out = io.StringIO()
+
+    run_intake(APPLICATION, ScriptedLLM([TransientError("echoed 123-45-6789")]), out)
+
+    assert out.getvalue() == f"intake failed (transient): echoed {REDACTED}\n"
 
 
 def test_run_intake_prints_token_counts() -> None:
@@ -160,6 +192,46 @@ def test_build_llm_passes_request_timeout_to_backend() -> None:
 def test_build_llm_default_backends_offer_only_anthropic_until_adapters_land() -> None:
     with pytest.raises(ValueError, match=r"available: anthropic$"):
         build_llm({"UW_LLM_BACKEND": "gemini"})
+
+
+# ---------- configure_logging: every line on stdout is redacted (WEE-7) ----------
+def _private_root(name: str) -> logging.Logger:
+    """A stand-in for the root logger, so tests never touch the real one."""
+    logger = logging.getLogger(f"uw_cli_test.{name}")
+    logger.propagate = False
+    logger.handlers.clear()
+    return logger
+
+
+def test_configure_logging_redacts_records_from_child_loggers() -> None:
+    root, stream = _private_root("child"), io.StringIO()
+    configure_logging(stream, root)
+
+    logging.getLogger(f"{root.name}.anthropic").warning("retrying 123-45-6789")
+
+    assert stream.getvalue() == f"retrying {REDACTED}\n"
+
+
+def test_configure_logging_twice_keeps_one_handler() -> None:
+    root = _private_root("twice")
+
+    configure_logging(io.StringIO(), root)
+    configure_logging(io.StringIO(), root)
+
+    assert len(root.handlers) == 1
+
+
+def test_main_installs_redaction_on_the_root_logger(tmp_path: Path) -> None:
+    root = _private_root("main")
+
+    main(
+        ["run", str(_write_application(tmp_path))],
+        llm_factory=lambda _timeout: ScriptedLLM([EXTRACTION]),
+        out=io.StringIO(),
+        root_logger=root,
+    )
+
+    assert isinstance(root.handlers[0].filters[0], PiiRedactionFilter)
 
 
 # ---------- main ----------
