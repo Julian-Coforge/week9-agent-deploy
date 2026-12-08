@@ -27,7 +27,7 @@ uw = "underwriting.cli:main"
 dev = [
     # Adapter tests build an anthropic client on an httpx2.MockTransport, so the SDK's own
     # code runs with no socket (test-isolation rule 10). Same version anthropic resolves to.
-    "httpx2==2.17.0",
+    "httpx2==2.18.0",
     "mypy==2.4.1",
     "pip-audit==2.10.1",
     # The nodejs extra ships Node as a wheel, so pyright needs no system Node.
