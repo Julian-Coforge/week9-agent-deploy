@@ -218,8 +218,8 @@ def test_build_llm_passes_request_timeout_to_backend() -> None:
     assert openai.calls == [("gpt-6.2-sol", 0.001)]
 
 
-def test_build_llm_default_backends_offer_ollama_and_openai_until_bedrock_lands() -> None:
-    with pytest.raises(ValueError, match=r"available: ollama, openai$"):
+def test_build_llm_default_backends_offer_all_three_backends() -> None:
+    with pytest.raises(ValueError, match=r"available: bedrock, ollama, openai$"):
         build_llm({"UW_LLM_BACKEND": "gemini"})
 
 

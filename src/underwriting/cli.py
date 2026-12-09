@@ -129,8 +129,25 @@ def _ollama_backend(model: str, timeout_seconds: float, env: Mapping[str, str]) 
     return build_ollama_llm(env, timeout_seconds)
 
 
-# The Bedrock adapter (M6) adds one entry here.
-BACKENDS: Mapping[str, LLMBuilder] = {"openai": _openai_backend, "ollama": _ollama_backend}
+def _bedrock_backend(
+    model: str, timeout_seconds: float, env: Mapping[str, str]
+) -> LLMClient:  # pragma: no cover - builds a real boto3 client, which resolves AWS credentials
+    """Bedrock reads its own model from ``UW_BEDROCK_MODEL_ID`` (M6), not ``UNDERWRITING_MODEL``.
+
+    ``UNDERWRITING_MODEL`` is a bare id such as ``gpt-6.2-sol``, which Bedrock cannot invoke:
+    it serves GPT-6.2 Sol only through an inference profile (PLAN.md D12). So ``model`` is
+    not used here, as in ``_ollama_backend``. ``bedrock_settings`` is tested on its own.
+    """
+    from underwriting.adapters.bedrock import bedrock_settings, build_bedrock_llm
+
+    return build_bedrock_llm(bedrock_settings(env), timeout_seconds)
+
+
+BACKENDS: Mapping[str, LLMBuilder] = {
+    "bedrock": _bedrock_backend,
+    "ollama": _ollama_backend,
+    "openai": _openai_backend,
+}
 
 
 def build_llm(

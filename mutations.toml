@@ -482,8 +482,14 @@ new = '"llama3.2:3b": ModelPrice(input_usd_per_million=0.00, output_usd_per_mill
 [[mutation]]
 name = "UW_LLM_BACKEND=ollama selects the Ollama adapter"
 file = "src/underwriting/cli.py"
-old = '"ollama": _ollama_backend}'
-new = '}'
+old = '"ollama": _ollama_backend,'
+new = ''
+
+[[mutation]]
+name = "UW_LLM_BACKEND=bedrock selects the Bedrock adapter"
+file = "src/underwriting/cli.py"
+old = '"bedrock": _bedrock_backend,'
+new = ''
 
 [[mutation]]
 name = "core may not import the standard library's HTTP clients"
