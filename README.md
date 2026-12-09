@@ -143,9 +143,10 @@ must already exist ([infra/terraform/README.md](infra/terraform/README.md#applyi
    ```
 
 The Bedrock variant needs no NAT and no key: it reaches Bedrock through the `bedrock-runtime`
-endpoint and signs with its task role. Accept the GPT-6.2 Sol Marketplace subscription once from
-the Bedrock console first (PLAN.md §9). Then, with Admin, keep the image digest and start it.
-Read the result as in step 7; its log streams start with `bedrock/`.
+endpoint and signs with its task role. No Marketplace step is outstanding: a Converse call to
+`us.openai.gpt-6.2-sol` succeeded from `cohort2-power` on 2026-12-08. The task role's first call
+is the first Bedrock run. With Admin, keep the image digest and start it. Read the result as in
+step 7; its log streams start with `bedrock/`.
 
 ```bash
 AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply -var image_digest=sha256:<digest>
