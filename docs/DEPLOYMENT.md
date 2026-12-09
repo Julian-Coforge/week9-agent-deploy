@@ -48,7 +48,7 @@ VPCs already in the shared account.
 
 | Subnet | Exists | Route table | Who runs there |
 |---|---|---|---|
-| `private-bedrock` | Always | Local route and the S3 gateway only. No `aws_route` | Bedrock task. Interface endpoints `ecr.api`, `ecr.dkr`, `logs` |
+| `private-bedrock` | Always | Local route and the S3 gateway only. No `aws_route` | Bedrock task. Interface endpoints `bedrock-runtime`, `ecr.api`, `ecr.dkr`, `logs` |
 | `private-openai` | Only with `enable_openai_variant` | Default route to the NAT gateway | OpenAI task. `secretsmanager` endpoint |
 | `public` | Only with `enable_openai_variant` | Default route to the internet gateway | NAT gateway and its Elastic IP |
 
@@ -66,10 +66,16 @@ Why it is built this way:
 - **No inbound rules.** Nothing calls the task. It only makes calls, and security groups are
   stateful, so replies come back without an inbound rule. Without one, nothing in the VPC or
   outside it can open a connection to the task.
-- **Endpoints, not NAT, for AWS services.** The Bedrock task reaches ECR, CloudWatch Logs and S3
-  through VPC endpoints, so that traffic never leaves the AWS network and the Bedrock subnet needs
+- **Endpoints, not NAT, for AWS services.** The Bedrock task reaches Bedrock, ECR, CloudWatch Logs
+  and S3 through VPC endpoints, so that traffic never leaves the AWS network and the Bedrock subnet needs
   no default route. Private DNS on the interface endpoints makes the usual service names resolve
   to them, so the app and the ECS agent need no special configuration.
+- **Endpoint policy on `bedrock-runtime`.** It allows `bedrock:InvokeModel` on the same two ARNs
+  as the Bedrock task role and nothing else, both built from the same locals in the root
+  `main.tf`. If the role were ever widened by mistake, the endpoint would still refuse any other
+  model or action from inside this VPC. The other interface endpoints keep AWS's default policy,
+  because the execution roles already limit what goes through them. Unproven until the first
+  Bedrock task runs: that the two ARNs are enough for a Converse call through the profile.
 - **S3 prefix-list egress.** ECR serves image layers from S3, at addresses outside the VPC range.
   The S3 gateway endpoint routes them, and the task's second egress rule allows tcp 443 to the
   region's AWS-managed S3 prefix list and nowhere else. Unproven until the first Fargate run: that
@@ -84,7 +90,9 @@ Why it is built this way:
 - **Cost.** The interface endpoints cost about $1 a day while they exist, and the NAT gateway with
   its public IP about $1.20 a day (PLAN.md §4). Both are destroyed when no run is planned.
 
-`bedrock-runtime` and its endpoint policy come with the Bedrock variant (M6).
+The Bedrock variant's Terraform (M6) is written and checked by the fast tests but not yet
+applied: `bedrock-runtime`, its endpoint policy, the `task_bedrock` policy and the Bedrock task
+definition are first created by the owner's next apply with an image digest.
 
 ## C. Architecture changes between AWS and on-prem
 
