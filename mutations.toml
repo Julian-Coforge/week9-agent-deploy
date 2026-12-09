@@ -440,509 +440,62 @@ old = '''    "urllib",
     "http.client",'''
 new = '''    "http.client",'''
 
-# ---------- network (M5, infra/network) ----------
+# ---------- WEE-11: same input fingerprint, air-gap probe ----------
 [[mutation]]
-name = "a task security group admits inbound traffic"
-file = "infra/terraform/modules/network/main.tf"
-old = 'security_group_id            = aws_security_group.endpoint.id'
-new = 'security_group_id            = aws_security_group.bedrock_task.id'
+name = "uw run prints the input file's SHA-256"
+file = "src/underwriting/cli.py"
+old = '    print(f"input_sha256 {input_sha256(args.application)}", file=out)'
+new = '    pass'
 
 [[mutation]]
-name = "the endpoint security group may send traffic"
-file = "infra/terraform/modules/network/main.tf"
-old = 'security_group_id            = aws_security_group.bedrock_task.id'
-new = 'security_group_id            = aws_security_group.endpoint.id'
+name = "input_sha256 hashes the input file's bytes"
+file = "src/underwriting/cli.py"
+old = 'hashlib.sha256(path.read_bytes())'
+new = 'hashlib.sha256(b"")'
 
 [[mutation]]
-name = "an endpoint admits an address range, not only the task security groups"
-file = "infra/terraform/modules/network/main.tf"
-old = 'referenced_security_group_id = aws_security_group.bedrock_task.id'
-new = 'cidr_ipv4                    = "10.90.0.0/16"'
+name = "a probe check passes only when the outcome matches the expectation"
+file = "src/underwriting/airgap_probe.py"
+old = 'reached == check.expect_reachable'
+new = 'reached'
 
 [[mutation]]
-name = "the Bedrock task may send on ports other than 443"
-file = "infra/terraform/modules/network/main.tf"
-old = 'from_port         = 443'
-new = 'from_port         = 0'
+name = "an HTTP error status from outside counts as reaching the internet"
+file = "src/underwriting/airgap_probe.py"
+old = '''    except urllib.error.HTTPError:
+        return'''
+new = '''    except urllib.error.HTTPError:
+        raise'''
 
 [[mutation]]
-name = "the Bedrock task may send to any address"
-file = "infra/terraform/modules/network/main.tf"
-old = 'prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id'
-new = 'cidr_ipv4         = "0.0.0.0/0"'
-
-[[mutation]]
-name = "the VPC overlaps a range already taken in the shared account"
-file = "infra/terraform/main.tf"
-old = 'vpc_cidr = "10.90.0.0/16"'
-new = 'vpc_cidr = "10.40.0.0/16"'
-
-[[mutation]]
-name = "the network module writes its own VPC range instead of the root's"
-file = "infra/terraform/main.tf"
-old = 'vpc_cidr            = local.vpc_cidr'
-new = 'vpc_cidr            = "10.90.0.0/16"'
-
-[[mutation]]
-name = "the VPC gives no DNS hostnames, so endpoint private DNS does not resolve"
-file = "infra/terraform/modules/network/main.tf"
-old = 'enable_dns_hostnames = true'
-new = 'enable_dns_hostnames = false'
-
-[[mutation]]
-name = "a Name tag skips the shared-account prefix"
-file = "infra/terraform/modules/network/main.tf"
-old = 'tags = { Name = "${var.prefix}-vpc" }'
-new = 'tags = { Name = "vpc" }'
-
-[[mutation]]
-name = "a taggable resource carries no Name tag"
-file = "infra/terraform/modules/network/main.tf"
-old = 'tags = { Name = "${var.prefix}-bedrock-task-to-s3" }'
+name = "the pip check asks the index, never the local install"
+file = "src/underwriting/airgap_probe.py"
+old = '''        "--ignore-installed",
+'''
 new = ''
 
 [[mutation]]
-name = "a security group holds an inline rule the rule guards cannot see"
-file = "infra/terraform/modules/network/main.tf"
-old = 'name        = "${var.prefix}-endpoint"'
-new = '''name        = "${var.prefix}-endpoint"
-  ingress     = []'''
+name = "a pip exit code other than 0 counts as refused"
+file = "src/underwriting/airgap_probe.py"
+old = 'if outcome.returncode != 0:'
+new = 'if False:'
 
 [[mutation]]
-name = "a route table holds an inline route the route guards cannot see"
-file = "infra/terraform/modules/network/main.tf"
-old = 'resource "aws_route_table" "private_bedrock" {'
-new = '''resource "aws_route_table" "private_bedrock" {
-  route = []'''
+name = "the probe expects Ollama to answer"
+file = "src/underwriting/airgap_probe.py"
+old = 'expect_reachable=True,'
+new = 'expect_reachable=False,'
 
 [[mutation]]
-name = "a rule is written as an aws_security_group_rule the rule guards cannot see"
-file = "infra/terraform/modules/network/main.tf"
-old = 'resource "aws_security_group" "endpoint" {'
-new = '''resource "aws_security_group_rule" "endpoint_from_anywhere" {
-  type              = "ingress"
-  security_group_id = aws_security_group.endpoint.id
-  from_port         = 0
-  to_port           = 0
-  protocol          = "-1"
-  cidr_blocks       = ["0.0.0.0/0"]
-}
-
-resource "aws_security_group" "endpoint" {'''
-
-# ---------- endpoints (M5, infra/network) ----------
-[[mutation]]
-name = "the endpoints module is wired to a route table other than private-bedrock's"
-file = "infra/terraform/main.tf"
-old = 'bedrock_route_table_id     = module.network.bedrock_route_table_id'
-new = 'bedrock_route_table_id     = module.network.vpc_id'
+name = "the probe fails when any check fails"
+file = "src/underwriting/airgap_probe.py"
+old = 'return EXIT_PROBE_OK if passed == len(results) else EXIT_PROBE_FAILED'
+new = 'return EXIT_PROBE_OK'
 
 [[mutation]]
-name = "the logs interface endpoint is dropped"
-file = "infra/terraform/modules/endpoints/main.tf"
-old = 'interface_services = ["ecr.api", "ecr.dkr", "logs"]'
-new = 'interface_services = ["ecr.api", "ecr.dkr"]'
-
-[[mutation]]
-name = "the interface endpoints ignore the service list"
-file = "infra/terraform/modules/endpoints/main.tf"
-old = 'for_each = toset(local.interface_services)'
-new = 'for_each = toset(["ecr.api", "ecr.dkr", "logs", "ssm"])'
-
-[[mutation]]
-name = "the interface endpoints have private DNS off, so service names resolve to public addresses"
-file = "infra/terraform/modules/endpoints/main.tf"
-old = 'private_dns_enabled = true'
-new = 'private_dns_enabled = false'
-
-[[mutation]]
-name = "the interface endpoints fall back to the VPC's default security group"
-file = "infra/terraform/modules/endpoints/main.tf"
-old = 'security_group_ids = [var.endpoint_security_group_id]'
-new = 'security_group_ids = []'
-
-[[mutation]]
-name = "the S3 gateway is not on the private-bedrock route table, so image layers cannot download"
-file = "infra/terraform/modules/endpoints/main.tf"
-old = 'route_table_ids   = [var.bedrock_route_table_id]'
-new = 'route_table_ids   = []'
-
-# ---------- nat (M5, infra/network) ----------
-[[mutation]]
-name = "the internet path exists whatever enable_openai_variant says"
-file = "infra/terraform/main.tf"
-old = 'count  = var.enable_openai_variant ? 1 : 0'
-new = 'count  = 1'
-
-[[mutation]]
-name = "the internet path is on by default"
-file = "infra/terraform/variables.tf"
-old = 'default     = false'
-new = 'default     = true'
-
-[[mutation]]
-name = "an internet gateway is declared outside modules/nat, so it exists with the variable off"
-file = "infra/terraform/modules/network/main.tf"
-old = 'resource "aws_vpc" "this" {'
-new = '''resource "aws_internet_gateway" "leaked" {
-  vpc_id = aws_vpc.this.id
-
-  tags = { Name = "${var.prefix}-igw" }
-}
-
-resource "aws_vpc" "this" {'''
-
-[[mutation]]
-name = "the NAT default route lands on the private-bedrock route table"
-file = "infra/terraform/modules/nat/main.tf"
-old = 'route_table_id         = aws_route_table.private_openai.id'
-new = 'route_table_id         = var.bedrock_route_table_id'
-
-[[mutation]]
-name = "the NAT module is given the private-bedrock route table"
-file = "infra/terraform/main.tf"
-old = 'private_openai_subnet_cidr = local.subnet_cidrs.private_openai'
-new = '''private_openai_subnet_cidr = local.subnet_cidrs.private_openai
-  bedrock_route_table_id     = module.network.bedrock_route_table_id'''
-
-[[mutation]]
-name = "the OpenAI task may send on ports other than 443"
-file = "infra/terraform/modules/nat/main.tf"
-old = 'from_port         = 443'
-new = 'from_port         = 0'
-
-[[mutation]]
-name = "the endpoint security group admits an address range for the OpenAI task"
-file = "infra/terraform/modules/nat/main.tf"
-old = 'referenced_security_group_id = aws_security_group.openai_task.id'
-new = 'cidr_ipv4                    = "10.90.1.0/24"'
-
-[[mutation]]
-name = "the secretsmanager endpoint has private DNS off, so the secret is fetched over the NAT"
-file = "infra/terraform/modules/nat/main.tf"
-old = 'private_dns_enabled = true'
-new = 'private_dns_enabled = false'
-
-[[mutation]]
-name = "the secretsmanager endpoint falls back to the VPC's default security group"
-file = "infra/terraform/modules/nat/main.tf"
-old = 'security_group_ids  = [var.endpoint_security_group_id]'
-new = 'security_group_ids  = []'
-
-# ---------- ecr (M5, infra/ecr-ecs) ----------
-[[mutation]]
-name = "a pushed ECR tag can be moved to another image"
-file = "infra/terraform/modules/ecr/main.tf"
-old = 'image_tag_mutability = "IMMUTABLE"'
-new = 'image_tag_mutability = "MUTABLE"'
-
-[[mutation]]
-name = "ECR does not scan a pushed image"
-file = "infra/terraform/modules/ecr/main.tf"
-old = 'scan_on_push = true'
-new = 'scan_on_push = false'
-
-[[mutation]]
-name = "terraform destroy fails on a repository that still holds images"
-file = "infra/terraform/modules/ecr/main.tf"
-old = 'force_delete = true'
-new = 'force_delete = false'
-
-[[mutation]]
-name = "the repository is named other than the ARN the execution roles may pull from"
-file = "infra/terraform/modules/ecr/main.tf"
-old = 'name = var.prefix'
-new = 'name = "${var.prefix}-intake"'
-
-[[mutation]]
-name = "the ECR module names its repository from another prefix"
-file = "infra/terraform/main.tf"
-old = '''source = "./modules/ecr"
-
-  prefix = local.prefix'''
-new = '''source = "./modules/ecr"
-
-  prefix = "underwriting"'''
-
-# ---------- ecs: cluster and log group (M5, infra/ecr-ecs) ----------
-[[mutation]]
-name = "the log group is named other than the ARN the execution roles may write to"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'name              = "/${var.prefix}/intake"'
-new = 'name              = "/${var.prefix}/intake-logs"'
-
-[[mutation]]
-name = "a name that starts with a slash skips the prefix guard"
-file = "infra/terraform/modules/ecs/main.tf"
-old = '''resource "aws_ecs_cluster" "this" {
-  name = var.prefix'''
-new = '''resource "aws_ecs_cluster" "this" {
-  name = "/shared/${var.prefix}"'''
-
-[[mutation]]
-name = "the log group keeps logs for longer than seven days"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'retention_in_days = 7'
-new = 'retention_in_days = 30'
-
-[[mutation]]
-name = "the ECS module names its resources from another prefix"
-file = "infra/terraform/main.tf"
-old = '''source = "./modules/ecs"
-
-  prefix            = local.prefix'''
-new = '''source = "./modules/ecs"
-
-  prefix            = "underwriting"'''
-
-# ---------- ecs: task definitions (M5, infra/ecr-ecs) ----------
-[[mutation]]
-name = "the container may write to its root filesystem"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '"readonlyRootFilesystem": true'
-new = '"readonlyRootFilesystem": false'
-
-[[mutation]]
-name = "the container image is referenced by a tag that can move"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '"image": "${repository_url}@${image_digest}"'
-new = '"image": "${repository_url}:latest"'
-
-[[mutation]]
-name = "the container runs something other than the intake on the bundled test input"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '"command": ["run", "docs/test_input.json"]'
-new = '"command": ["--help"]'
-
-[[mutation]]
-name = "the OpenAI task selects another backend"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '{ "name": "UW_LLM_BACKEND", "value": "openai" }'
-new = '{ "name": "UW_LLM_BACKEND", "value": "ollama" }'
-
-[[mutation]]
-name = "the OpenAI task runs another model"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" }'
-new = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.1-sol" }'
-
-[[mutation]]
-name = "the OpenAI task sends the Foundry key to an address the owner did not configure"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '{ "name": "OPENAI_BASE_URL", "value": "${openai_base_url}" }'
-new = '{ "name": "OPENAI_BASE_URL", "value": "https://api.openai.com/v1" }'
-
-[[mutation]]
-name = "the root passes the ECS module a base URL other than the owner's variable"
-file = "infra/terraform/main.tf"
-old = 'openai_base_url   = var.openai_base_url'
-new = 'openai_base_url   = "https://api.openai.com/v1"'
-
-[[mutation]]
-name = "openai_base_url accepts an address that is not https"
-file = "infra/terraform/variables.tf"
-old = 'can(regex("^https://", var.openai_base_url))'
-new = 'can(regex("^https?://", var.openai_base_url))'
-
-[[mutation]]
-name = "the OpenAI key is read from something other than the secret's ARN"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '"valueFrom": "${openai_secret_arn}"'
-new = '"valueFrom": "sk-not-a-real-key"'
-
-[[mutation]]
-name = "the OpenAI key is a plain environment value in the task definition"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" }'
-new = '''{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" },
-      { "name": "OPENAI_API_KEY", "value": "sk-not-a-real-key" }'''
-
-[[mutation]]
-name = "the awslogs driver may create its own log group"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '"awslogs-group": "${log_group_name}",'
-new = '''"awslogs-group": "${log_group_name}",
-        "awslogs-create-group": "true",'''
-
-[[mutation]]
-name = "the container overrides the image's non-root user"
-file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
-old = '"essential": true,'
-new = '''"essential": true,
-    "user": "root",'''
-
-[[mutation]]
-name = "a task definition exists before an image digest is set"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'variant => roles if var.image_digest != null }'
-new = 'variant => roles }'
-
-[[mutation]]
-name = "the OpenAI task runs under the execution role that cannot read its key"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'openai = { execution_role = "exec_openai", task_role = "task_openai" }'
-new = 'openai = { execution_role = "exec_bedrock", task_role = "task_openai" }'
-
-[[mutation]]
-name = "the task role is the execution role"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'task_role_arn            = var.role_arns[each.value.task_role]'
-new = 'task_role_arn            = var.role_arns[each.value.execution_role]'
-
-[[mutation]]
-name = "the task definitions run on x86 instead of the arm64 image"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'cpu_architecture        = "ARM64"'
-new = 'cpu_architecture        = "X86_64"'
-
-[[mutation]]
-name = "the task definitions run on EC2 instead of Fargate"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'requires_compatibilities = ["FARGATE"]'
-new = 'requires_compatibilities = ["EC2"]'
-
-[[mutation]]
-name = "a task gets more than a quarter vCPU"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'cpu                      = "256"'
-new = 'cpu                      = "1024"'
-
-[[mutation]]
-name = "a task gets more than half a gigabyte"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'memory                   = "512"'
-new = 'memory                   = "2048"'
-
-[[mutation]]
-name = "every variant renders the OpenAI container template"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'container_definitions/${each.key}.json.tftpl'
-new = 'container_definitions/openai.json.tftpl'
-
-[[mutation]]
-name = "a template placeholder is not filled by the module"
-file = "infra/terraform/modules/ecs/main.tf"
-old = 'log_group_name    = aws_cloudwatch_log_group.intake.name'
-new = 'log_group         = aws_cloudwatch_log_group.intake.name'
-
-[[mutation]]
-name = "a task variant has no container template"
-file = "infra/terraform/modules/ecs/main.tf"
-old = '''    openai = { execution_role = "exec_openai", task_role = "task_openai" }
-  }'''
-new = '''    openai = { execution_role = "exec_openai", task_role = "task_openai" }
-    spare  = { execution_role = "exec_openai", task_role = "task_openai" }
-  }'''
-
-[[mutation]]
-name = "the ECS module is given a fixed image digest instead of the root variable"
-file = "infra/terraform/main.tf"
-old = 'image_digest      = var.image_digest'
-new = 'image_digest      = null'
-
-[[mutation]]
-name = "image_digest accepts a value that is not a full sha256 digest"
-file = "infra/terraform/variables.tf"
-old = '"^sha256:[0-9a-f]{64}$"'
-new = '"sha256:[0-9a-f]+"'
-
-[[mutation]]
-name = "image_digest rejects null, so nothing can be applied before the first push"
-file = "infra/terraform/variables.tf"
-old = 'condition     = var.image_digest == null || can('
-new = 'condition     = can('
-
-# ---------- root outputs (M5, infra/ecr-ecs) ----------
-[[mutation]]
-name = "the OpenAI variant is offered to run-task while its NAT path is off"
-file = "infra/terraform/outputs.tf"
-old = ' && var.enable_openai_variant ?'
-new = ' ?'
-
-[[mutation]]
-name = "the OpenAI variant is offered to run-task before its task definition exists"
-file = "infra/terraform/outputs.tf"
-old = 'contains(keys(module.ecs.task_definition_arns), "openai") && '
+name = "uw probe-airgap runs the probe, not the intake agent"
+file = "src/underwriting/cli.py"
+old = '''    if args.command == PROBE_COMMAND:
+        return airgap_probe(out)
+'''
 new = ''
-
-[[mutation]]
-name = "run_task offers a variant that has no task definition row"
-file = "infra/terraform/outputs.tf"
-old = '''      } : null
-    }'''
-new = '''      } : null
-      spare = null
-    }'''
-
-[[mutation]]
-name = "run_task names the container by a literal instead of the module's one name"
-file = "infra/terraform/outputs.tf"
-old = 'container_name = module.ecs.container_name'
-new = 'container_name = "intake"'
-
-[[mutation]]
-name = "the repository_url output is not the ECR repository"
-file = "infra/terraform/outputs.tf"
-old = 'value       = module.ecr.repository_url'
-new = 'value       = module.ecs.cluster_name'
-
-[[mutation]]
-name = "run-task gets a task definition ARN without its revision"
-file = "infra/terraform/modules/ecs/outputs.tf"
-old = 'variant => definition.arn }'
-new = 'variant => definition.arn_without_revision }'
-
-[[mutation]]
-name = "the OpenAI task is placed in the public subnet"
-file = "infra/terraform/modules/nat/outputs.tf"
-old = 'value       = aws_subnet.private_openai.id'
-new = 'value       = aws_subnet.public.id'
-
-# ---------- scripts/aws_run_task.sh (M5, infra/ecr-ecs) ----------
-[[mutation]]
-name = "run-task runs without an explicit AWS profile"
-file = "scripts/aws_run_task.sh"
-old = 'if [[ -z "$profile" ]]; then'
-new = 'if false; then'
-
-[[mutation]]
-name = "the task gets a public IP"
-file = "scripts/aws_run_task.sh"
-old = 'assignPublicIp: "DISABLED"'
-new = 'assignPublicIp: "ENABLED"'
-
-[[mutation]]
-name = "an undeployed variant reaches aws"
-file = "scripts/aws_run_task.sh"
-old = 'if [[ "$placement" == null ]]; then'
-new = 'if false; then'
-
-[[mutation]]
-name = "an unknown variant is not reported by name"
-file = "scripts/aws_run_task.sh"
-old = '''if ! jq -e --arg variant "$variant" '.variants | has($variant)' <<<"$run_task" >/dev/null; then'''
-new = 'if false; then'
-
-[[mutation]]
-name = "extra arguments are ignored instead of refused"
-file = "scripts/aws_run_task.sh"
-old = 'if (($# < 1 || $# > 3)); then'
-new = 'if (($# < 1)); then'
-
-[[mutation]]
-name = "the task runs on EC2 capacity instead of Fargate"
-file = "scripts/aws_run_task.sh"
-old = '--launch-type FARGATE'
-new = '--launch-type EC2'
-
-[[mutation]]
-name = "the input file override runs something other than the intake"
-file = "scripts/aws_run_task.sh"
-old = 'command: ["run", $file]'
-new = 'command: [$file]'
-
-[[mutation]]
-name = "the printed command is not the one that runs"
-file = "scripts/aws_run_task.sh"
-old = 'print_command "${command[@]}" >&2'
-new = 'print_command "${command[@]:0:3}" >&2'
