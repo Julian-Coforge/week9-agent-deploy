@@ -207,6 +207,12 @@ EXPECTED_NAT_MODULE_INPUTS = {
 # ---------- ecr (PLAN.md §9, §10) ----------
 EXPECTED_ECR_MODULE_INPUTS = {"source": "./modules/ecr", "prefix": "${local.prefix}"}
 
+# ---------- ecs (PLAN.md §9, §10) ----------
+# Log group names are paths, so the one log group is the one name that starts with a slash
+# instead of the prefix (PLAN.md D13). Exact type and name: no other name gets the exception.
+LOG_GROUP = ("aws_cloudwatch_log_group", "/${var.prefix}/intake")
+EXPECTED_ECS_MODULE_INPUTS = {"source": "./modules/ecs", "prefix": "${local.prefix}"}
+
 
 @cache
 def _parsed(path: Path) -> dict[str, Any]:
@@ -371,7 +377,7 @@ def _unprefixed_names() -> list[str]:
         for path in _tf_files()
         for resource in _resources(path)
         for name in _names(resource.body)
-        if not name.startswith(_name_prefix(path))
+        if not name.startswith(_name_prefix(path)) and (resource.kind, name) != LOG_GROUP
     ]
 
 
@@ -574,6 +580,18 @@ def test_ecr_repository_name_matches_the_repository_arn_the_roles_may_pull() -> 
 
     assert _locals(TERRAFORM / "main.tf")["repository_arn"].endswith(f":repository/{name}")
     assert _module_call("ecr") == EXPECTED_ECR_MODULE_INPUTS
+
+
+# ---------- ecs: cluster and log group ----------
+def test_log_group_name_matches_the_log_group_arn_the_roles_may_write_to() -> None:
+    name = _as_root_reference(_only("ecs", "aws_cloudwatch_log_group")["name"])
+
+    assert _locals(TERRAFORM / "main.tf")["log_group_arn"].endswith(f":log-group:{name}")
+    assert _module_call("ecs") == EXPECTED_ECS_MODULE_INPUTS
+
+
+def test_log_group_keeps_logs_for_seven_days() -> None:
+    assert _only("ecs", "aws_cloudwatch_log_group")["retention_in_days"] == 7
 
 
 # ---------- secrets ----------

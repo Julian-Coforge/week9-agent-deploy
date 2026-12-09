@@ -657,5 +657,40 @@ new = 'name = "${var.prefix}-intake"'
 [[mutation]]
 name = "the ECR module names its repository from another prefix"
 file = "infra/terraform/main.tf"
-old = 'prefix = local.prefix'
-new = 'prefix = "underwriting"'
+old = '''source = "./modules/ecr"
+
+  prefix = local.prefix'''
+new = '''source = "./modules/ecr"
+
+  prefix = "underwriting"'''
+
+# ---------- ecs: cluster and log group (M5, infra/ecr-ecs) ----------
+[[mutation]]
+name = "the log group is named other than the ARN the execution roles may write to"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'name              = "/${var.prefix}/intake"'
+new = 'name              = "/${var.prefix}/intake-logs"'
+
+[[mutation]]
+name = "a name that starts with a slash skips the prefix guard"
+file = "infra/terraform/modules/ecs/main.tf"
+old = '''resource "aws_ecs_cluster" "this" {
+  name = var.prefix'''
+new = '''resource "aws_ecs_cluster" "this" {
+  name = "/shared/${var.prefix}"'''
+
+[[mutation]]
+name = "the log group keeps logs for longer than seven days"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'retention_in_days = 7'
+new = 'retention_in_days = 30'
+
+[[mutation]]
+name = "the ECS module names its resources from another prefix"
+file = "infra/terraform/main.tf"
+old = '''source = "./modules/ecs"
+
+  prefix = local.prefix'''
+new = '''source = "./modules/ecs"
+
+  prefix = "underwriting"'''
