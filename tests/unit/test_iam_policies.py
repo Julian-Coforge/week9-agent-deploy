@@ -11,6 +11,9 @@ from typing import Any, cast
 import pytest
 
 POLICIES = Path(__file__).resolve().parents[2] / "infra/terraform/modules/iam/policies"
+# Found by a glob, so a template added later is checked the day it lands.
+TEMPLATES = sorted(path.name.removesuffix(".json.tftpl") for path in POLICIES.glob("*.json.tftpl"))
+TRUST = "trust"
 # Every action each permission policy grants, and nothing else. Adding one is a reviewed change
 # here and a justification row in docs/DEPLOYMENT.md §A.
 EXPECTED_ACTIONS = {
@@ -23,6 +26,14 @@ EXPECTED_ACTIONS = {
         "logs:PutLogEvents",
     },
     "execution_secret": {"secretsmanager:GetSecretValue"},
+}
+# The only Resource wildcards allowed (PLAN.md §9, D10), as (action, resource) pairs. ECR cannot
+# scope a pull token. Log streams are named after the task id, so the stream part of the ARN is
+# a wildcard inside the one log group; the group part stays exact.
+ALLOWED_WILDCARD_RESOURCES = {
+    ("ecr:GetAuthorizationToken", "*"),
+    ("logs:CreateLogStream", "${log_group_arn}:log-stream:*"),
+    ("logs:PutLogEvents", "${log_group_arn}:log-stream:*"),
 }
 # The account is shared with other teams, so this keeps out other accounts, not other teams
 # (DEPLOYMENT.md §A). Terraform fills in the account id at apply time.
@@ -45,18 +56,54 @@ def _actions(policy: str) -> set[str]:
     return {action for s in _statements(policy) for action in _as_list(s["Action"])}
 
 
+def _wildcard_resources(policy: str) -> set[tuple[str, str]]:
+    """Each (action, resource) pair whose resource holds a `*`. A NotResource statement fails."""
+    return {
+        (action, resource)
+        for s in _statements(policy)
+        for action in _as_list(s["Action"])
+        for resource in _as_list(s["Resource"])
+        if "*" in resource
+    }
+
+
+def _wildcard_actions(policy: str) -> list[str]:
+    return [
+        action for s in _statements(policy) for action in _as_list(s["Action"]) if "*" in action
+    ]
+
+
 # ---------- exact actions ----------
 @pytest.mark.parametrize("policy", EXPECTED_ACTIONS, ids=str)
 def test_execution_policy_actions_equal_expected_set(policy: str) -> None:
     assert _actions(policy) == EXPECTED_ACTIONS[policy]
 
 
+def test_policy_templates_equal_expected_set() -> None:
+    # A template missing from EXPECTED_ACTIONS would grant actions no test has listed.
+    assert set(TEMPLATES) == {*EXPECTED_ACTIONS, TRUST}
+
+
+# ---------- wildcards ----------
+def test_execution_policy_resource_wildcards_equal_allowed_exceptions() -> None:
+    permission_policies = [policy for policy in TEMPLATES if policy != TRUST]
+
+    wildcards = {pair for policy in permission_policies for pair in _wildcard_resources(policy)}
+
+    assert wildcards == ALLOWED_WILDCARD_RESOURCES
+
+
+@pytest.mark.parametrize("policy", TEMPLATES, ids=str)
+def test_policy_actions_contain_no_wildcard(policy: str) -> None:
+    assert _wildcard_actions(policy) == []
+
+
 # ---------- trust ----------
 def test_trust_policy_lets_only_ecs_tasks_assume_the_role() -> None:
-    grants = [(s["Principal"], _as_list(s["Action"])) for s in _statements("trust")]
+    grants = [(s["Principal"], _as_list(s["Action"])) for s in _statements(TRUST)]
 
     assert grants == [({"Service": "ecs-tasks.amazonaws.com"}, ["sts:AssumeRole"])]
 
 
 def test_trust_policy_requires_source_account() -> None:
-    assert [s.get("Condition") for s in _statements("trust")] == [SOURCE_ACCOUNT_CONDITION]
+    assert [s.get("Condition") for s in _statements(TRUST)] == [SOURCE_ACCOUNT_CONDITION]

@@ -288,3 +288,21 @@ name = "a role can be assumed by a service other than ECS tasks"
 file = "infra/terraform/modules/iam/policies/trust.json.tftpl"
 old = '"ecs-tasks.amazonaws.com"'
 new = '"ec2.amazonaws.com"'
+
+[[mutation]]
+name = "an execution role may pull from any ECR repository"
+file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
+old = '"Resource": ["${repository_arn}"]'
+new = '"Resource": ["*"]'
+
+[[mutation]]
+name = "an execution role may write to any log group"
+file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
+old = '"${log_group_arn}:log-stream:*"'
+new = '"*"'
+
+[[mutation]]
+name = "a policy grants a wildcard action"
+file = "infra/terraform/modules/iam/policies/execution_secret.json.tftpl"
+old = '"secretsmanager:GetSecretValue"'
+new = '"secretsmanager:*"'
