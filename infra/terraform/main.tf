@@ -9,6 +9,18 @@ locals {
   # and the secret and nothing else.
   repository_arn = "arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.prefix}"
   log_group_arn  = "arn:aws:logs:${local.region}:${local.account_id}:log-group:/${local.prefix}/intake"
+
+  # Clear of every range already taken in the shared account (a fast test lists them).
+  vpc_cidr = "10.90.0.0/16"
+  # One AZ for every subnet: a one-off lab task does not need a second, and each AZ adds a copy
+  # of every interface endpoint (PLAN.md §4).
+  availability_zone = "${local.region}a"
+  # Every subnet's range is numbered here, so no two modules can pick the same one.
+  subnet_cidrs = {
+    private_bedrock = cidrsubnet(local.vpc_cidr, 8, 0)
+    private_openai  = cidrsubnet(local.vpc_cidr, 8, 1)
+    public          = cidrsubnet(local.vpc_cidr, 8, 2)
+  }
 }
 
 # No profile here: the owner passes AWS_PROFILE, so the admin role is chosen per command.
@@ -35,4 +47,37 @@ module "iam" {
   account_id     = local.account_id
   repository_arn = local.repository_arn
   log_group_arn  = local.log_group_arn
+}
+
+module "network" {
+  source = "./modules/network"
+
+  prefix              = local.prefix
+  vpc_cidr            = local.vpc_cidr
+  bedrock_subnet_cidr = local.subnet_cidrs.private_bedrock
+  availability_zone   = local.availability_zone
+}
+
+module "endpoints" {
+  source = "./modules/endpoints"
+
+  prefix                     = local.prefix
+  vpc_id                     = module.network.vpc_id
+  bedrock_subnet_id          = module.network.bedrock_subnet_id
+  bedrock_route_table_id     = module.network.bedrock_route_table_id
+  endpoint_security_group_id = module.network.endpoint_security_group_id
+}
+
+# The internet path exists only while the OpenAI demo runs (PLAN.md §2a). Turning the variable
+# off and applying destroys it and leaves the Bedrock path untouched.
+module "nat" {
+  count  = var.enable_openai_variant ? 1 : 0
+  source = "./modules/nat"
+
+  prefix                     = local.prefix
+  vpc_id                     = module.network.vpc_id
+  availability_zone          = local.availability_zone
+  public_subnet_cidr         = local.subnet_cidrs.public
+  private_openai_subnet_cidr = local.subnet_cidrs.private_openai
+  endpoint_security_group_id = module.network.endpoint_security_group_id
 }

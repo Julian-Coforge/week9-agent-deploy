@@ -7,8 +7,9 @@ AWS credentials are needed (PLAN.md §9, §10).
 
 from collections.abc import Iterator
 from functools import cache
+from ipaddress import ip_network
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import hcl2
 from hcl2 import SerializationOptions
@@ -19,6 +20,8 @@ IAM_MODULE = TERRAFORM / "modules/iam"
 CI_WORKFLOW = REPO_ROOT / ".github/workflows/ci.yml"
 # The shared account's prefix (PLAN.md D13), written once in Terraform, as local.prefix.
 PREFIX = "cohort2-teamjulian-underwriting"
+# The provider gives these neither a name argument nor tags, so they cannot carry a Name.
+UNNAMEABLE_TYPES = {"aws_route", "aws_route_table_association"}
 # Provider default_tags, so every resource carries them (PLAN.md §4, D13).
 EXPECTED_DEFAULT_TAGS = {
     "Cohort": "cohort2",
@@ -60,6 +63,148 @@ SECRET_VALUE_RESOURCE = "aws_secretsmanager_secret_version"
 OPTIONS = SerializationOptions(with_comments=False, explicit_blocks=False, strip_string_quotes=True)
 
 
+class Resource(NamedTuple):
+    """One resource block. References inside a body are local to its module."""
+
+    module: str  # "root", or the folder name under modules/
+    kind: str  # resource type, such as "aws_vpc"
+    label: str  # the block's own name, such as "this"
+    body: dict[str, Any]
+
+
+Peer = tuple[tuple[str, str], ...]
+
+
+class SecurityGroupRule(NamedTuple):
+    """One standalone rule: the group it belongs to, what it allows, and the other side."""
+
+    module: str
+    security_group_id: str
+    ip_protocol: str
+    from_port: int | None
+    to_port: int | None
+    peer: Peer  # every source or destination argument the rule sets, sorted
+
+
+# ---------- network (PLAN.md §2a, §9) ----------
+RULE_TYPES = {
+    "ingress": "aws_vpc_security_group_ingress_rule",
+    "egress": "aws_vpc_security_group_egress_rule",
+}
+# The arguments that name a rule's other side. A rule sets exactly one of them.
+PEER_ARGUMENTS = ("cidr_ipv4", "cidr_ipv6", "prefix_list_id", "referenced_security_group_id")
+# Security groups as each module refers to them.
+BEDROCK_TASK_SG = ("network", "${aws_security_group.bedrock_task.id}")
+ENDPOINT_SG = ("network", "${aws_security_group.endpoint.id}")
+OPENAI_TASK_SG = ("nat", "${aws_security_group.openai_task.id}")
+# The same endpoint security group, as modules/nat receives it from the root.
+NAT_ENDPOINT_SG = ("nat", "${var.endpoint_security_group_id}")
+HTTPS = ("tcp", 443, 443)
+FROM_BEDROCK_TASK: Peer = (
+    ("referenced_security_group_id", "${aws_security_group.bedrock_task.id}"),
+)
+TO_ENDPOINTS: Peer = (("referenced_security_group_id", "${aws_security_group.endpoint.id}"),)
+# ECR image layers are served from S3, outside the VPC CIDR, through the S3 gateway endpoint.
+TO_S3: Peer = (("prefix_list_id", "${data.aws_ec2_managed_prefix_list.s3.id}"),)
+FROM_OPENAI_TASK: Peer = (("referenced_security_group_id", "${aws_security_group.openai_task.id}"),)
+TO_INTERNET: Peer = (("cidr_ipv4", "0.0.0.0/0"),)
+# Only the endpoint security group admits anything. Nothing can open a connection to a task.
+SECURITY_GROUPS_WITH_INGRESS = {ENDPOINT_SG, NAT_ENDPOINT_SG}
+# Only tasks open connections. The endpoint security group has no egress rule at all.
+SECURITY_GROUPS_WITH_EGRESS = {BEDROCK_TASK_SG, OPENAI_TASK_SG}
+# Rules and routes written inline inside these resources would hide from the queries above, so
+# they must be standalone aws_vpc_security_group_*_rule and aws_route resources.
+INLINE_RULE_ARGUMENTS = {"aws_security_group": {"ingress", "egress"}, "aws_route_table": {"route"}}
+# The older standalone rule type mixes ingress and egress in one resource; the new types do not.
+LEGACY_RULE_TYPE = "aws_security_group_rule"
+EXPECTED_INGRESS_RULES = [
+    SecurityGroupRule("nat", "${var.endpoint_security_group_id}", *HTTPS, FROM_OPENAI_TASK),
+    SecurityGroupRule("network", "${aws_security_group.endpoint.id}", *HTTPS, FROM_BEDROCK_TASK),
+]
+# The OpenAI variant calls api.openai.com, whose addresses are not fixed, so 443 to anywhere.
+EXPECTED_OPENAI_TASK_EGRESS = [
+    SecurityGroupRule("nat", "${aws_security_group.openai_task.id}", *HTTPS, TO_INTERNET),
+]
+EXPECTED_NETWORK_MODULE_INPUTS = {
+    "source": "./modules/network",
+    "prefix": "${local.prefix}",
+    "vpc_cidr": "${local.vpc_cidr}",
+    "bedrock_subnet_cidr": "${local.subnet_cidrs.private_bedrock}",
+    "availability_zone": "${local.availability_zone}",
+}
+EXPECTED_VPC_SETTINGS = {
+    "cidr_block": "${var.vpc_cidr}",
+    # Private DNS on the interface endpoints needs both.
+    "enable_dns_support": True,
+    "enable_dns_hostnames": True,
+}
+# Ranges already taken in the shared account; 172.31.0.0/16 is the default VPC. Ours must not
+# equal or overlap any of them.
+TAKEN_CIDRS = ["10.0.0.0/16", "10.40.0.0/16", "10.43.0.0/16", "10.50.0.0/16", "172.31.0.0/16"]
+
+# ---------- endpoints (PLAN.md §2a) ----------
+ENDPOINTS_MODULE = TERRAFORM / "modules/endpoints"
+REGIONAL_SERVICE = "com.amazonaws.${data.aws_region.current.region}"
+# Image pull (ECR API and registry) and container logs. Each costs money every hour it exists,
+# so the list is exact.
+EXPECTED_INTERFACE_SERVICES = ["ecr.api", "ecr.dkr", "logs"]
+# One resource per module, keyed (module, label).
+EXPECTED_INTERFACE_ENDPOINT_SERVICES = {
+    ("endpoints", "interface"): (
+        "${toset(local.interface_services)}",
+        f"{REGIONAL_SERVICE}.${{each.key}}",
+    ),
+    # Only the OpenAI variant reads a secret, so its endpoint is created and billed with the NAT.
+    ("nat", "secretsmanager"): (None, f"{REGIONAL_SERVICE}.secretsmanager"),
+}
+# Private DNS makes the usual service names resolve to the endpoints, so the task needs no route.
+EXPECTED_INTERFACE_PRIVATE_DNS = {
+    ("endpoints", "interface"): (True,),
+    ("nat", "secretsmanager"): (True,),
+}
+EXPECTED_INTERFACE_PLACEMENT = {
+    ("endpoints", "interface"): (
+        ["${var.bedrock_subnet_id}"],
+        ["${var.endpoint_security_group_id}"],
+    ),
+    ("nat", "secretsmanager"): (
+        ["${aws_subnet.private_openai.id}"],
+        ["${var.endpoint_security_group_id}"],
+    ),
+}
+EXPECTED_GATEWAY_ENDPOINTS = {
+    ("endpoints", "s3"): (f"{REGIONAL_SERVICE}.s3", ["${var.bedrock_route_table_id}"]),
+}
+EXPECTED_ENDPOINTS_MODULE_INPUTS = {
+    "source": "./modules/endpoints",
+    "prefix": "${local.prefix}",
+    "vpc_id": "${module.network.vpc_id}",
+    "bedrock_subnet_id": "${module.network.bedrock_subnet_id}",
+    "bedrock_route_table_id": "${module.network.bedrock_route_table_id}",
+    "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
+}
+
+# ---------- nat (PLAN.md §2a, §9) ----------
+# The only resource types that give a path to or from the internet. They may live in modules/nat
+# only, which the root creates only while enable_openai_variant is true.
+INTERNET_FACING_TYPES = {"aws_internet_gateway", "aws_nat_gateway", "aws_eip", "aws_route"}
+EXPECTED_NAT_SWITCH = {
+    "count": "${var.enable_openai_variant ? 1 : 0}",
+    "variable": {"type": "bool", "default": False},
+}
+# No input names a private-bedrock resource, so nothing in modules/nat can route or open it.
+EXPECTED_NAT_MODULE_INPUTS = {
+    "source": "./modules/nat",
+    "count": EXPECTED_NAT_SWITCH["count"],
+    "prefix": "${local.prefix}",
+    "vpc_id": "${module.network.vpc_id}",
+    "availability_zone": "${local.availability_zone}",
+    "public_subnet_cidr": "${local.subnet_cidrs.public}",
+    "private_openai_subnet_cidr": "${local.subnet_cidrs.private_openai}",
+    "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
+}
+
+
 @cache
 def _parsed(path: Path) -> dict[str, Any]:
     # parses().serialize() is typed (StartRule -> Any); hcl2.loads returns a bare dict, which
@@ -80,18 +225,118 @@ def _locals(path: Path) -> dict[str, Any]:
     return {key: value for block in _parsed(path).get("locals", []) for key, value in block.items()}
 
 
-def _resources(path: Path) -> list[tuple[str, dict[str, Any]]]:
-    """(type, body) of each resource block in the file."""
+def _module_of(path: Path) -> str:
+    return "root" if path.parent == TERRAFORM else path.parent.name
+
+
+def _resources(path: Path) -> list[Resource]:
     return [
-        (kind, body)
+        Resource(_module_of(path), kind, label, body)
         for block in _parsed(path).get("resource", [])
         for kind, named in block.items()
-        for body in named.values()
+        for label, body in named.items()
     ]
 
 
 def _resource_types(paths: list[Path]) -> set[str]:
-    return {kind for path in paths for kind, _ in _resources(path)}
+    return {resource.kind for path in paths for resource in _resources(path)}
+
+
+def _all_resources() -> list[Resource]:
+    return [resource for path in _tf_files() for resource in _resources(path)]
+
+
+def _of_kind(kind: str) -> list[Resource]:
+    return [resource for resource in _all_resources() if resource.kind == kind]
+
+
+def _peer(body: dict[str, Any]) -> Peer:
+    return tuple(sorted((key, str(body[key])) for key in PEER_ARGUMENTS if key in body))
+
+
+def _rules(direction: str) -> list[SecurityGroupRule]:
+    return sorted(
+        SecurityGroupRule(
+            rule.module,
+            rule.body["security_group_id"],
+            rule.body["ip_protocol"],
+            rule.body.get("from_port"),
+            rule.body.get("to_port"),
+            _peer(rule.body),
+        )
+        for rule in _of_kind(RULE_TYPES[direction])
+    )
+
+
+def _groups_with_rules(direction: str) -> set[tuple[str, str]]:
+    return {(rule.module, rule.security_group_id) for rule in _rules(direction)}
+
+
+def _rules_on(direction: str, group: tuple[str, str]) -> list[SecurityGroupRule]:
+    return [rule for rule in _rules(direction) if (rule.module, rule.security_group_id) == group]
+
+
+def _inline_rules() -> list[str]:
+    return [
+        f"{resource.module}: {resource.kind}.{resource.label}.{argument}"
+        for resource in _all_resources()
+        for argument in sorted(
+            INLINE_RULE_ARGUMENTS.get(resource.kind, set()) & resource.body.keys()
+        )
+    ]
+
+
+def _overlapping_taken_ranges(cidr: str) -> list[str]:
+    ours = ip_network(cidr)
+    return [taken for taken in TAKEN_CIDRS if ours.overlaps(ip_network(taken))]
+
+
+def _endpoint_values(endpoint_type: str, *keys: str) -> dict[tuple[str, str], tuple[Any, ...]]:
+    """The named arguments of each VPC endpoint of one type, keyed (module, label)."""
+    return {
+        (endpoint.module, endpoint.label): tuple(endpoint.body.get(key) for key in keys)
+        for endpoint in _of_kind("aws_vpc_endpoint")
+        if endpoint.body.get("vpc_endpoint_type") == endpoint_type
+    }
+
+
+def _route_modules() -> set[str]:
+    return {route.module for route in _of_kind("aws_route")}
+
+
+def _routes_on_tables_outside_nat() -> list[str]:
+    """Each aws_route whose table is not an aws_route_table declared in modules/nat."""
+    nat_tables = {
+        f"${{aws_route_table.{table.label}.id}}"
+        for table in _of_kind("aws_route_table")
+        if table.module == "nat"
+    }
+    return [
+        f"{route.module}: aws_route.{route.label} -> {route.body['route_table_id']}"
+        for route in _of_kind("aws_route")
+        if route.body["route_table_id"] not in nat_tables
+    ]
+
+
+def _nat_switch() -> dict[str, Any]:
+    [variable] = [
+        block["enable_openai_variant"]
+        for block in _parsed(TERRAFORM / "variables.tf")["variable"]
+        if "enable_openai_variant" in block
+    ]
+    return {
+        "count": _module_call("nat").get("count"),
+        "variable": {key: variable.get(key) for key in ("type", "default")},
+    }
+
+
+def _modules_declaring(kinds: set[str]) -> set[str]:
+    return {resource.module for resource in _all_resources() if resource.kind in kinds}
+
+
+def _vpc_settings() -> dict[str, Any]:
+    [vpc] = _of_kind("aws_vpc")
+    return {key: vpc.body.get(key) for key in EXPECTED_VPC_SETTINGS}
 
 
 def _name_prefix(path: Path) -> str:
@@ -99,12 +344,28 @@ def _name_prefix(path: Path) -> str:
     return "${local.prefix}" if path.parent == TERRAFORM else "${var.prefix}"
 
 
+def _names(body: dict[str, Any]) -> list[str]:
+    """The resource's name argument and its Name tag, whichever it has."""
+    tags = body.get("tags")
+    name_tag = cast(dict[str, Any], tags).get("Name") if isinstance(tags, dict) else None
+    return [str(value) for value in (body.get("name"), name_tag) if value is not None]
+
+
 def _unprefixed_names() -> list[str]:
     return [
-        f"{_relative(path)}: {body['name']}"
+        f"{_relative(path)}: {name}"
         for path in _tf_files()
-        for _, body in _resources(path)
-        if "name" in body and not str(body["name"]).startswith(_name_prefix(path))
+        for resource in _resources(path)
+        for name in _names(resource.body)
+        if not name.startswith(_name_prefix(path))
+    ]
+
+
+def _unnamed_resources() -> list[str]:
+    return [
+        f"{resource.module}: {resource.kind}.{resource.label}"
+        for resource in _all_resources()
+        if resource.kind not in UNNAMEABLE_TYPES and not _names(resource.body)
     ]
 
 
@@ -175,6 +436,108 @@ def test_policy_values_name_one_repository_and_one_log_group() -> None:
     assert policy_values == EXPECTED_POLICY_VALUES
 
 
+# ---------- network: security groups ----------
+def test_task_security_group_has_no_ingress_rules() -> None:
+    assert _groups_with_rules("ingress") == SECURITY_GROUPS_WITH_INGRESS
+
+
+def test_endpoint_security_group_has_no_egress_rules() -> None:
+    assert _groups_with_rules("egress") == SECURITY_GROUPS_WITH_EGRESS
+
+
+def test_endpoint_security_group_admits_443_from_task_security_groups_only() -> None:
+    assert _rules("ingress") == EXPECTED_INGRESS_RULES
+
+
+def test_task_security_group_egress_is_443_only() -> None:
+    ports = {
+        (rule.ip_protocol, rule.from_port, rule.to_port)
+        for rule in _rules_on("egress", BEDROCK_TASK_SG)
+    }
+
+    assert ports == {HTTPS}
+
+
+def test_task_security_group_egress_reaches_endpoints_and_s3_only() -> None:
+    peers = [rule.peer for rule in _rules_on("egress", BEDROCK_TASK_SG)]
+
+    assert sorted(peers) == sorted([TO_ENDPOINTS, TO_S3])
+
+
+def test_security_group_rules_and_routes_are_standalone_resources() -> None:
+    assert _inline_rules() == []
+    assert LEGACY_RULE_TYPE not in _resource_types(_tf_files())
+
+
+# ---------- network: VPC ----------
+def test_network_module_inputs_come_from_root_locals() -> None:
+    assert _module_call("network") == EXPECTED_NETWORK_MODULE_INPUTS
+
+
+def test_vpc_uses_root_cidr_with_dns_support_and_hostnames() -> None:
+    assert _vpc_settings() == EXPECTED_VPC_SETTINGS
+
+
+def test_vpc_cidr_overlaps_no_taken_range() -> None:
+    assert _overlapping_taken_ranges(_locals(TERRAFORM / "main.tf")["vpc_cidr"]) == []
+
+
+def test_overlap_check_when_range_sits_inside_a_taken_one_reports_it() -> None:
+    # The check itself, so the test above cannot pass by never finding anything.
+    assert _overlapping_taken_ranges("10.40.128.0/17") == ["10.40.0.0/16"]
+
+
+# ---------- endpoints ----------
+def test_endpoints_module_inputs_come_from_network_outputs() -> None:
+    assert _module_call("endpoints") == EXPECTED_ENDPOINTS_MODULE_INPUTS
+
+
+def test_interface_endpoint_services_are_ecr_api_ecr_dkr_and_logs() -> None:
+    assert (
+        _locals(ENDPOINTS_MODULE / "main.tf")["interface_services"] == EXPECTED_INTERFACE_SERVICES
+    )
+
+
+def test_interface_endpoints_are_one_resource_per_listed_service() -> None:
+    services = _endpoint_values("Interface", "for_each", "service_name")
+
+    assert services == EXPECTED_INTERFACE_ENDPOINT_SERVICES
+
+
+def test_interface_endpoints_have_private_dns_on() -> None:
+    assert _endpoint_values("Interface", "private_dns_enabled") == EXPECTED_INTERFACE_PRIVATE_DNS
+
+
+def test_interface_endpoints_sit_behind_the_endpoint_security_group() -> None:
+    placement = _endpoint_values("Interface", "subnet_ids", "security_group_ids")
+
+    assert placement == EXPECTED_INTERFACE_PLACEMENT
+
+
+def test_s3_gateway_endpoint_attaches_to_the_bedrock_route_table_only() -> None:
+    gateways = _endpoint_values("Gateway", "service_name", "route_table_ids")
+
+    assert gateways == EXPECTED_GATEWAY_ENDPOINTS
+
+
+# ---------- nat ----------
+def test_bedrock_route_table_has_no_default_route() -> None:
+    # Every route lives in modules/nat on a table declared there, and the module is given no
+    # private-bedrock resource, so nothing can add a route to the private-bedrock table.
+    assert _route_modules() == {"nat"}
+    assert _routes_on_tables_outside_nat() == []
+    assert _module_call("nat") == EXPECTED_NAT_MODULE_INPUTS
+
+
+def test_nat_resources_are_gated_by_enable_openai_variant() -> None:
+    assert _nat_switch() == EXPECTED_NAT_SWITCH
+    assert _modules_declaring(INTERNET_FACING_TYPES) == {"nat"}
+
+
+def test_openai_task_security_group_egress_is_443_to_the_internet_only() -> None:
+    assert _rules_on("egress", OPENAI_TASK_SG) == EXPECTED_OPENAI_TASK_EGRESS
+
+
 # ---------- secrets ----------
 def test_no_secret_value_resource_anywhere() -> None:
     assert SECRET_VALUE_RESOURCE not in _resource_types(_tf_files())
@@ -196,7 +559,13 @@ def test_prefix_literal_is_written_once() -> None:
 
 
 def test_all_resource_names_start_with_prefix() -> None:
+    # A Name tag counts as a name: it is what the console lists a VPC, subnet or endpoint by.
     assert _unprefixed_names() == []
+
+
+def test_every_resource_has_a_name_or_name_tag() -> None:
+    # Without one, the shared account's console lists the resource by its ID only.
+    assert _unnamed_resources() == []
 
 
 # ---------- versions ----------
