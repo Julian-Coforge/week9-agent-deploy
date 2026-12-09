@@ -1,5 +1,6 @@
 """CLI wiring with a scripted model: no network, no key."""
 
+import hashlib
 import io
 import json
 import logging
@@ -9,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.fakes import FAKE_MODEL, ScriptedLLM
+from tests.unit.data.test_frozen_inputs import REPO_ROOT, TEST_INPUT_SHA256
 from underwriting.adapters.ollama_llm import OllamaLLM
 from underwriting.cli import (
     EXIT_OK,
@@ -17,6 +19,7 @@ from underwriting.cli import (
     LLMBuilder,
     build_llm,
     configure_logging,
+    input_sha256,
     load_application,
     main,
     run_intake,
@@ -55,6 +58,31 @@ def _write_application(tmp_path: Path) -> Path:
 # ---------- load_application ----------
 def test_load_application_reads_json_file(tmp_path: Path) -> None:
     assert load_application(_write_application(tmp_path)) == APPLICATION
+
+
+# ---------- input_sha256: same input, same fingerprint on every deployment (WEE-11) ----------
+def test_input_sha256_of_frozen_test_input_matches_recorded_value() -> None:
+    assert input_sha256(REPO_ROOT / "docs" / "test_input.json") == TEST_INPUT_SHA256
+
+
+def test_main_prints_input_sha256_of_the_input_file(tmp_path: Path) -> None:
+    path, out = _write_application(tmp_path), io.StringIO()
+
+    main(["run", str(path)], llm_factory=lambda _timeout: ScriptedLLM([EXTRACTION]), out=out)
+
+    assert f"input_sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}\n" in out.getvalue()
+
+
+def test_main_prints_input_sha256_first_even_when_intake_fails(tmp_path: Path) -> None:
+    out = io.StringIO()
+
+    main(
+        ["run", str(_write_application(tmp_path))],
+        llm_factory=lambda _timeout: ScriptedLLM([MISSING]),
+        out=out,
+    )
+
+    assert out.getvalue().startswith("input_sha256 ")
 
 
 # ---------- run_intake ----------
@@ -288,3 +316,28 @@ def test_main_request_timeout_flag_reaches_the_client(tmp_path: Path) -> None:
 def test_main_invalid_request_timeout_is_usage_error(tmp_path: Path, value: str) -> None:
     with pytest.raises(SystemExit):
         _timeouts_passed(tmp_path, "--request-timeout", value)
+
+
+# ---------- probe-airgap: the air-gap probe needs no input file and no model (WEE-11) ----------
+def test_main_probe_airgap_returns_the_probe_exit_code() -> None:
+    code = main(
+        ["probe-airgap"],
+        llm_factory=lambda _timeout: ScriptedLLM([]),
+        out=io.StringIO(),
+        airgap_probe=lambda _out: 1,
+    )
+
+    assert code == 1
+
+
+def test_main_probe_airgap_prints_no_input_sha256() -> None:
+    out = io.StringIO()
+
+    main(
+        ["probe-airgap"],
+        llm_factory=lambda _timeout: ScriptedLLM([]),
+        out=out,
+        airgap_probe=lambda _out: EXIT_OK,
+    )
+
+    assert "input_sha256" not in out.getvalue()
