@@ -19,7 +19,8 @@ Run in this order. Only `airgap-stage` uses the internet.
 
 ```bash
 make airgap-stage   # online: build the image, pull Ollama, docker save both to onprem/artefacts/,
-                    # copy ~/.ollama/models (from the M3 native run) into the uw-ollama-models volume
+                    # copy only llama3.2:3b (manifest + blobs) from ~/.ollama/models into the
+                    # uw-ollama-models volume, about 2 GB
 make airgap-up      # offline: remove both images, docker load them from the tarballs,
                     # create uw-airgap (--internal), start Ollama on it; prints `ollama list`
                     # and `Internal: true` (screenshot 5)

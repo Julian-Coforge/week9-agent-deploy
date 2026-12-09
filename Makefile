@@ -14,10 +14,17 @@ AIRGAP_NET    ?= uw-airgap
 OLLAMA_IMAGE  ?= ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
 OLLAMA_STAGED ?= uw-ollama:staged
 OLLAMA_VOLUME ?= uw-ollama-models
-# The models the Ollama Mac app already pulled (M3), copied so nothing is downloaded twice.
+# The models the Ollama Mac app already pulled (M3). Only llama3.2:3b is copied (its manifest
+# and the blobs it lists), so nothing is downloaded twice and other local models stay out.
 OLLAMA_MODELS_DIR ?= $(HOME)/.ollama/models
+OLLAMA_MANIFEST   ?= manifests/registry.ollama.ai/library/llama3.2/3b
 ARTEFACTS     ?= onprem/artefacts
 PLATFORM      ?= $(shell docker version --format '{{.Server.Os}}/{{.Server.Arch}}' 2>/dev/null)
+# Runs inside the Ollama image: copy the manifest, then every sha256 blob it names.
+STAGE_MODEL_SCRIPT := set -eu; m=$(OLLAMA_MANIFEST); dst=/root/.ollama/models; \
+  mkdir -p "$$dst/$$(dirname $$m)" "$$dst/blobs"; cp "/staged/$$m" "$$dst/$$m"; \
+  for d in $$(grep -o "sha256:[0-9a-f]*" "/staged/$$m" | sort -u); do \
+    cp "/staged/blobs/$$(echo $$d | tr : -)" "$$dst/blobs/"; done
 AIRGAP_RUN    := docker run --rm --read-only --tmpfs /tmp --network $(AIRGAP_NET) \
                  --env OLLAMA_HOST=http://ollama:11434 --env UW_LLM_BACKEND=ollama
 
@@ -76,15 +83,19 @@ image-check: ## Check a built image: no .env, non-root user, starts read-only (s
 	UW_IMAGE=$(UW_IMAGE) $(BIN)/pytest -m slow -rs tests/integration/test_image.py
 
 airgap-stage: image ## (online) Save both images to onprem/artefacts and copy llama3.2:3b into a volume
+	@test -f $(OLLAMA_MODELS_DIR)/$(OLLAMA_MANIFEST) || { \
+	  echo "llama3.2:3b not found in $(OLLAMA_MODELS_DIR); run: ollama pull llama3.2:3b" >&2; exit 1; }
 	mkdir -p $(ARTEFACTS)
 	docker pull --platform $(PLATFORM) $(OLLAMA_IMAGE)
 	docker tag $(OLLAMA_IMAGE) $(OLLAMA_STAGED)
 	docker save --platform $(PLATFORM) --output $(ARTEFACTS)/intake.tar $(IMAGE)
 	docker save --platform $(PLATFORM) --output $(ARTEFACTS)/ollama.tar $(OLLAMA_STAGED)
 	docker volume create $(OLLAMA_VOLUME)
-	docker run --rm --network none --entrypoint cp \
+	docker run --rm --network none --entrypoint sh \
 	  --volume $(OLLAMA_MODELS_DIR):/staged:ro --volume $(OLLAMA_VOLUME):/root/.ollama/models \
-	  $(OLLAMA_STAGED) -a /staged/. /root/.ollama/models/
+	  $(OLLAMA_STAGED) -c '$(STAGE_MODEL_SCRIPT)'
+	docker run --rm --network none --entrypoint du \
+	  --volume $(OLLAMA_VOLUME):/root/.ollama/models $(OLLAMA_STAGED) -sh /root/.ollama/models
 
 airgap-up: ## (offline) Load the images from tarballs, create the internal network, start Ollama on it
 	-docker image rm $(IMAGE) $(OLLAMA_STAGED)
