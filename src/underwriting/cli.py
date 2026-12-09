@@ -3,6 +3,7 @@
 Usage:
     uw run --step intake docs/test_input.json
     uw run --step intake --request-timeout 0.001 <file>   (a real SDK timeout, transient exit)
+    uw probe-airgap                                        (inside the air-gapped container)
 
 Week 9 deploys the intake agent only, so this is the Week 8 CLI cut down to its intake
 path (WEE-5). ``build_llm`` picks the backend from ``UW_LLM_BACKEND`` and the model from
@@ -10,6 +11,7 @@ path (WEE-5). ``build_llm`` picks the backend from ``UW_LLM_BACKEND`` and the mo
 """
 
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -19,6 +21,7 @@ from pathlib import Path
 from typing import TextIO, cast
 
 from underwriting.agents.intake import intake_agent
+from underwriting.airgap_probe import run_airgap_probe_from_environment
 from underwriting.domain.errors import PermanentError, TransientError
 from underwriting.domain.models import RawApplication
 from underwriting.observability.pricing import call_cost_usd
@@ -38,10 +41,17 @@ DEFAULT_EFFORT = "low"
 REQUEST_TIMEOUT_SECONDS = 60.0
 
 LOG_HANDLER_NAME = "uw-stdout"
+PROBE_COMMAND = "probe-airgap"
 
 EXIT_OK = 0
 EXIT_PERMANENT_FAILURE = 2
 EXIT_TRANSIENT_FAILURE = 3
+
+
+def input_sha256(path: Path) -> str:
+    """The SHA-256 of the input file's bytes: the same file gives the same value on every
+    deployment, so the on-prem and AWS runs can be shown to share one input (WEE-11)."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def load_application(path: Path) -> RawApplication:
@@ -179,6 +189,10 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         help=f"client timeout per model request (default {REQUEST_TIMEOUT_SECONDS:.0f})",
     )
+    commands.add_parser(
+        PROBE_COMMAND,
+        help="check this container cannot reach the internet or PyPI but can reach Ollama",
+    )
     return parser
 
 
@@ -187,13 +201,19 @@ def main(
     llm_factory: Callable[[float], LLMClient] = build_llm_from_environment,
     out: TextIO = sys.stdout,
     root_logger: logging.Logger | None = None,
+    airgap_probe: Callable[[TextIO], int] = run_airgap_probe_from_environment,
 ) -> int:
     """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes.
+
+    ``airgap_probe(out)`` runs the air-gap checks for ``uw probe-airgap`` (WEE-11).
 
     Logging is configured before anything else runs, so no line escapes redaction.
     """
     configure_logging(out, root_logger or logging.getLogger())
     args = _parser().parse_args(argv)
+    if args.command == PROBE_COMMAND:
+        return airgap_probe(out)
+    print(f"input_sha256 {input_sha256(args.application)}", file=out)
     application = load_application(args.application)
     llm = llm_factory(args.request_timeout)
     return run_intake(application, llm, out)
