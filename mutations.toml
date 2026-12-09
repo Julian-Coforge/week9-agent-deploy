@@ -267,6 +267,52 @@ file = "src/underwriting/observability/pricing.py"
 old = '"us.openai.gpt-6.2-sol": ModelPrice(input_usd_per_million=2.20, output_usd_per_million=11.00)'
 new = '"us.openai.gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00)'
 
+# ---------- Bedrock adapter (M6) ----------
+[[mutation]]
+name = "Bedrock input and output token counts are reported the right way round"
+file = "src/underwriting/adapters/bedrock.py"
+old = '''            input_tokens=usage["inputTokens"],
+            # Includes reasoning tokens: this is the count Bedrock bills as output.
+            output_tokens=usage["outputTokens"],'''
+new = '''            input_tokens=usage["outputTokens"],
+            output_tokens=usage["inputTokens"],'''
+
+[[mutation]]
+name = "a Bedrock throttling error is retried by our policy"
+file = "src/underwriting/adapters/bedrock.py"
+old = '"ThrottlingException": TransientError,'
+new = '"ThrottlingException": PermanentError,'
+
+[[mutation]]
+name = "a Bedrock access denial rules out the provider"
+file = "src/underwriting/adapters/bedrock.py"
+old = '"AccessDeniedException": ProviderUnavailableError,'
+new = '"AccessDeniedException": PermanentError,'
+
+[[mutation]]
+name = "the Bedrock output schema is strict"
+file = "src/underwriting/adapters/bedrock.py"
+old = '"text": {"format": {"strict": True}},'
+new = '"text": {"format": {"strict": False}},'
+
+[[mutation]]
+name = "botocore never retries on its own (retries belong to the pipeline)"
+file = "src/underwriting/adapters/bedrock.py"
+old = 'retries={"total_max_attempts": 1, "mode": "standard"},'
+new = 'retries={"total_max_attempts": 3, "mode": "standard"},'
+
+[[mutation]]
+name = "Bedrock output cut off at max_tokens fails permanently"
+file = "src/underwriting/adapters/bedrock.py"
+old = 'raise PermanentError(f"output hit max_tokens={max_tokens}")'
+new = 'return'
+
+[[mutation]]
+name = "a Bedrock response without usage is not returned unpriced"
+file = "src/underwriting/adapters/bedrock.py"
+old = 'if "usage" not in response:'
+new = 'if False:'
+
 [[mutation]]
 name = "fast tests cannot see an exported OpenAI key"
 file = "tests/conftest.py"
