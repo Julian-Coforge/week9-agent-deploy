@@ -33,6 +33,9 @@ PRICES: dict[str, ModelPrice] = {
     # Week 9 default for the OpenAI API backend (PLAN.md D15, §4). Read 2026-12-08.
     # Reasoning tokens bill as output and are inside the output count the API reports.
     "gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00),
+    # On-prem backend (M3, WEE-8): runs on our own hardware, so no per-token charge (§4).
+    # Priced at zero on purpose, so the run still logs a cost line like the cloud backends.
+    "llama3.2:3b": ModelPrice(input_usd_per_million=0.00, output_usd_per_million=0.00),
 }
 
 
