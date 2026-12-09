@@ -319,3 +319,15 @@ name = "Terraform accepts any newer version than the one CI validates with"
 file = "infra/terraform/versions.tf"
 old = 'required_version = "= 1.17.3"'
 new = 'required_version = ">= 1.17"'
+
+[[mutation]]
+name = "resources are created without the Project tag"
+file = "infra/terraform/main.tf"
+old = 'Project = "underwriting"'
+new = 'project = "underwriting"'
+
+[[mutation]]
+name = "resource names use a prefix other than the shared-account one"
+file = "infra/terraform/main.tf"
+old = 'prefix = "cohort2-teamjulian-underwriting"'
+new = 'prefix = "cohort2-underwriting"'
