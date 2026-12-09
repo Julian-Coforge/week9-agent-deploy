@@ -44,7 +44,8 @@ SHIPPED_FILES = sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "scripts").rglob
 SDK_OWNERS = {
     "openai": ["src/underwriting/adapters/openai_llm.py"],
     # Ollama has no SDK here: the adapter speaks its HTTP API with the standard library (WEE-8).
-    "urllib": ["src/underwriting/adapters/ollama_llm.py"],
+    # The air-gap probe makes its own requests to prove what the container can reach (WEE-11).
+    "urllib": ["src/underwriting/adapters/ollama_llm.py", "src/underwriting/airgap_probe.py"],
 }
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
 # One assert is the ideal; several are fine when they describe one behaviour.
@@ -226,7 +227,7 @@ def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
     assert _importers_of("openai") == SDK_OWNERS["openai"]
 
 
-def test_only_the_ollama_adapter_imports_urllib() -> None:
+def test_only_the_ollama_adapter_and_airgap_probe_import_urllib() -> None:
     assert _importers_of("urllib") == SDK_OWNERS["urllib"]
 
 
