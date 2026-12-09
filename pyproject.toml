@@ -45,8 +45,9 @@ packages = ["src/underwriting"]
 line-length = 100
 target-version = "py312"
 src = ["src", "tests"]
-# Vendored skills are copied verbatim; their markdown code samples are not project code.
-extend-exclude = [".claude"]
+# Vendored skills (.claude for Claude Code, .agents for Codex) are copied verbatim;
+# their markdown code samples are not project code.
+extend-exclude = [".claude", ".agents"]
 
 [tool.ruff.lint]
 # PGH rejects a bare `# noqa` or `# type: ignore`: every ignore names its rule.
