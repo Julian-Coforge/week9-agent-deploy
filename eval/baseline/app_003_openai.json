@@ -1,0 +1,32 @@
+{
+  "application_id": "APP-003",
+  "input_file": "docs/test_input.json",
+  "input_sha256": "c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f",
+  "backend": "openai",
+  "model": "gpt-6.2-sol",
+  "hosting": "Azure Foundry deployment named gpt-6.2-sol, called through its OpenAI-compatible /openai/v1/ endpoint (OPENAI_BASE_URL and OPENAI_API_KEY in .env)",
+  "run_on": "2026-12-09",
+  "run_by": "Niraj, locally outside any container, M1b",
+  "command": "UW_LLM_BACKEND=openai UNDERWRITING_MODEL=gpt-6.2-sol UNDERWRITING_EFFORT=low .venv/bin/uw run docs/test_input.json --step intake",
+  "input_tokens": 548,
+  "output_tokens": 136,
+  "cost_usd": 0.002456,
+  "cost_note": "Priced from the price table's gpt-6.2-sol entry ($2 / $10 per million tokens, the OpenAI list rate). The Foundry rate has not been checked against a bill.",
+  "profile_note": "As printed: since M2 the CLI redacts personal fields on stdout, so they show [REDACTED].",
+  "profile": {
+    "application_id": "APP-003",
+    "full_name": "[REDACTED]",
+    "date_of_birth": "[REDACTED]",
+    "national_id": "[REDACTED]",
+    "coverage_type": "home",
+    "sum_insured_usd": 310000.0,
+    "property_postcode": "[REDACTED]",
+    "declared_prior_claims": [
+      {
+        "year": 2022,
+        "amount_usd": 18500.0,
+        "description": "Kitchen fire; the kitchen has since been fully rewired and refitted."
+      }
+    ]
+  }
+}
