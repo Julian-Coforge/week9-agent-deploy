@@ -8,7 +8,7 @@ AWS credentials are needed (PLAN.md §9, §10).
 from collections.abc import Iterator
 from functools import cache
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 import hcl2
 from hcl2 import SerializationOptions
@@ -60,6 +60,15 @@ SECRET_VALUE_RESOURCE = "aws_secretsmanager_secret_version"
 OPTIONS = SerializationOptions(with_comments=False, explicit_blocks=False, strip_string_quotes=True)
 
 
+class Resource(NamedTuple):
+    """One resource block. References inside a body are local to its module."""
+
+    module: str  # "root", or the folder name under modules/
+    kind: str  # resource type, such as "aws_vpc"
+    label: str  # the block's own name, such as "this"
+    body: dict[str, Any]
+
+
 @cache
 def _parsed(path: Path) -> dict[str, Any]:
     # parses().serialize() is typed (StartRule -> Any); hcl2.loads returns a bare dict, which
@@ -80,18 +89,21 @@ def _locals(path: Path) -> dict[str, Any]:
     return {key: value for block in _parsed(path).get("locals", []) for key, value in block.items()}
 
 
-def _resources(path: Path) -> list[tuple[str, dict[str, Any]]]:
-    """(type, body) of each resource block in the file."""
+def _module_of(path: Path) -> str:
+    return "root" if path.parent == TERRAFORM else path.parent.name
+
+
+def _resources(path: Path) -> list[Resource]:
     return [
-        (kind, body)
+        Resource(_module_of(path), kind, label, body)
         for block in _parsed(path).get("resource", [])
         for kind, named in block.items()
-        for body in named.values()
+        for label, body in named.items()
     ]
 
 
 def _resource_types(paths: list[Path]) -> set[str]:
-    return {kind for path in paths for kind, _ in _resources(path)}
+    return {resource.kind for path in paths for resource in _resources(path)}
 
 
 def _name_prefix(path: Path) -> str:
@@ -101,10 +113,10 @@ def _name_prefix(path: Path) -> str:
 
 def _unprefixed_names() -> list[str]:
     return [
-        f"{_relative(path)}: {body['name']}"
+        f"{_relative(path)}: {resource.body['name']}"
         for path in _tf_files()
-        for _, body in _resources(path)
-        if "name" in body and not str(body["name"]).startswith(_name_prefix(path))
+        for resource in _resources(path)
+        if "name" in resource.body and not str(resource.body["name"]).startswith(_name_prefix(path))
     ]
 
 
