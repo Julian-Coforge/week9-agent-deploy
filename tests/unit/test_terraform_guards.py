@@ -107,6 +107,11 @@ TO_S3: Peer = (("prefix_list_id", "${data.aws_ec2_managed_prefix_list.s3.id}"),)
 SECURITY_GROUPS_WITH_INGRESS = {ENDPOINT_SG}
 # Only tasks open connections. The endpoint security group has no egress rule at all.
 SECURITY_GROUPS_WITH_EGRESS = {BEDROCK_TASK_SG}
+# Rules and routes written inline inside these resources would hide from the queries above, so
+# they must be standalone aws_vpc_security_group_*_rule and aws_route resources.
+INLINE_RULE_ARGUMENTS = {"aws_security_group": {"ingress", "egress"}, "aws_route_table": {"route"}}
+# The older standalone rule type mixes ingress and egress in one resource; the new types do not.
+LEGACY_RULE_TYPE = "aws_security_group_rule"
 EXPECTED_INGRESS_RULES = [
     SecurityGroupRule("network", "${aws_security_group.endpoint.id}", *HTTPS, FROM_BEDROCK_TASK),
 ]
@@ -197,6 +202,16 @@ def _groups_with_rules(direction: str) -> set[tuple[str, str]]:
 
 def _rules_on(direction: str, group: tuple[str, str]) -> list[SecurityGroupRule]:
     return [rule for rule in _rules(direction) if (rule.module, rule.security_group_id) == group]
+
+
+def _inline_rules() -> list[str]:
+    return [
+        f"{resource.module}: {resource.kind}.{resource.label}.{argument}"
+        for resource in _all_resources()
+        for argument in sorted(
+            INLINE_RULE_ARGUMENTS.get(resource.kind, set()) & resource.body.keys()
+        )
+    ]
 
 
 def _overlapping_taken_ranges(cidr: str) -> list[str]:
@@ -332,6 +347,11 @@ def test_task_security_group_egress_reaches_endpoints_and_s3_only() -> None:
     peers = [rule.peer for rule in _rules_on("egress", BEDROCK_TASK_SG)]
 
     assert sorted(peers) == sorted([TO_ENDPOINTS, TO_S3])
+
+
+def test_security_group_rules_and_routes_are_standalone_resources() -> None:
+    assert _inline_rules() == []
+    assert LEGACY_RULE_TYPE not in _resource_types(_tf_files())
 
 
 # ---------- network: VPC ----------

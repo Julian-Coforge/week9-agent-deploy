@@ -500,3 +500,32 @@ name = "a taggable resource carries no Name tag"
 file = "infra/terraform/modules/network/main.tf"
 old = 'tags = { Name = "${var.prefix}-bedrock-task-to-s3" }'
 new = ''
+
+[[mutation]]
+name = "a security group holds an inline rule the rule guards cannot see"
+file = "infra/terraform/modules/network/main.tf"
+old = 'name        = "${var.prefix}-endpoint"'
+new = '''name        = "${var.prefix}-endpoint"
+  ingress     = []'''
+
+[[mutation]]
+name = "a route table holds an inline route the route guards cannot see"
+file = "infra/terraform/modules/network/main.tf"
+old = 'resource "aws_route_table" "private_bedrock" {'
+new = '''resource "aws_route_table" "private_bedrock" {
+  route = []'''
+
+[[mutation]]
+name = "a rule is written as an aws_security_group_rule the rule guards cannot see"
+file = "infra/terraform/modules/network/main.tf"
+old = 'resource "aws_security_group" "endpoint" {'
+new = '''resource "aws_security_group_rule" "endpoint_from_anywhere" {
+  type              = "ingress"
+  security_group_id = aws_security_group.endpoint.id
+  from_port         = 0
+  to_port           = 0
+  protocol          = "-1"
+  cidr_blocks       = ["0.0.0.0/0"]
+}
+
+resource "aws_security_group" "endpoint" {'''
