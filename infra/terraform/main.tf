@@ -82,6 +82,7 @@ module "ecs" {
   image_digest      = var.image_digest
   role_arns         = module.iam.role_arns
   openai_secret_arn = module.iam.openai_secret_arn
+  openai_base_url   = var.openai_base_url
 }
 
 # The internet path exists only while the OpenAI demo runs (PLAN.md §2a). Turning the variable

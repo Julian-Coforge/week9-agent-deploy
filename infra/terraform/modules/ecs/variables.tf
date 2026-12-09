@@ -22,3 +22,8 @@ variable "openai_secret_arn" {
   description = "ARN of the secret ECS reads OPENAI_API_KEY from when an OpenAI task starts."
   type        = string
 }
+
+variable "openai_base_url" {
+  description = "Address the OpenAI task sends its requests to, set as OPENAI_BASE_URL in the container."
+  type        = string
+}

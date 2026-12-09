@@ -14,6 +14,7 @@ locals {
     repository_url    = var.repository_url
     image_digest      = var.image_digest
     openai_secret_arn = var.openai_secret_arn
+    openai_base_url   = var.openai_base_url
     log_group_name    = aws_cloudwatch_log_group.intake.name
     region            = data.aws_region.current.region
   }

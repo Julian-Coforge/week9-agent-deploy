@@ -1,2 +1,3 @@
 # Copy to terraform.tfvars (gitignored) and fill in.
 owner = "your-first-name"
+openai_base_url = "https://your-resource.openai.azure.com/openai/v1/"
