@@ -833,3 +833,49 @@ name = "image_digest rejects null, so nothing can be applied before the first pu
 file = "infra/terraform/variables.tf"
 old = 'condition     = var.image_digest == null || can('
 new = 'condition     = can('
+
+# ---------- root outputs (M5, infra/ecr-ecs) ----------
+[[mutation]]
+name = "the OpenAI variant is offered to run-task while its NAT path is off"
+file = "infra/terraform/outputs.tf"
+old = ' && var.enable_openai_variant ?'
+new = ' ?'
+
+[[mutation]]
+name = "the OpenAI variant is offered to run-task before its task definition exists"
+file = "infra/terraform/outputs.tf"
+old = 'contains(keys(module.ecs.task_definition_arns), "openai") && '
+new = ''
+
+[[mutation]]
+name = "run_task offers a variant that has no task definition row"
+file = "infra/terraform/outputs.tf"
+old = '''      } : null
+    }'''
+new = '''      } : null
+      spare = null
+    }'''
+
+[[mutation]]
+name = "run_task names the container by a literal instead of the module's one name"
+file = "infra/terraform/outputs.tf"
+old = 'container_name = module.ecs.container_name'
+new = 'container_name = "intake"'
+
+[[mutation]]
+name = "the repository_url output is not the ECR repository"
+file = "infra/terraform/outputs.tf"
+old = 'value       = module.ecr.repository_url'
+new = 'value       = module.ecs.cluster_name'
+
+[[mutation]]
+name = "run-task gets a task definition ARN without its revision"
+file = "infra/terraform/modules/ecs/outputs.tf"
+old = 'variant => definition.arn }'
+new = 'variant => definition.arn_without_revision }'
+
+[[mutation]]
+name = "the OpenAI task is placed in the public subnet"
+file = "infra/terraform/modules/nat/outputs.tf"
+old = 'value       = aws_subnet.private_openai.id'
+new = 'value       = aws_subnet.public.id'

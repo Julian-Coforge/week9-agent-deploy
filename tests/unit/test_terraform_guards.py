@@ -238,7 +238,7 @@ EXPECTED_TASK_DEFINITION_PLATFORM = (
     "awsvpc",
     [{"operating_system_family": "LINUX", "cpu_architecture": "ARM64"}],
 )
-# 0.25 vCPU and 0.5 GB, Fargate's smallest size: one intake call is I/O bound (PLAN.md §4).
+# 0.25 vCPU and 0.5 GB, Fargate's smallest size (PLAN.md §2 row 4).
 EXPECTED_TASK_DEFINITION_SIZE = ("256", "512")
 EXPECTED_TASK_DEFINITION_ROLES = (
     "${var.role_arns[each.value.execution_role]}",
@@ -252,6 +252,37 @@ TEMPLATE_PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
 # The image digest variable: null until the first push, and only ever a digest, never a tag.
 EXPECTED_IMAGE_DIGEST_VARIABLE = {"type": "string", "default": None}
 A_DIGEST = "sha256:" + "0123456789abcdef" * 4
+
+# ---------- root outputs (PLAN.md §1) ----------
+# scripts/aws_run_task.sh reads run_task and nothing else, so the command it builds comes from
+# what Terraform created.
+EXPECTED_RUN_TASK_SETTINGS = {
+    "region": "${local.region}",
+    "cluster": "${module.ecs.cluster_name}",
+    "container_name": "${module.ecs.container_name}",
+}
+# The OpenAI variant is runnable only while its task definition (image_digest set) and its
+# network path (module.nat) both exist; otherwise null, which the script refuses.
+EXPECTED_RUN_TASK_OPENAI = (
+    '${contains(keys(module.ecs.task_definition_arns), "openai") && var.enable_openai_variant ? '
+    '{task_definition_arn = module.ecs.task_definition_arns["openai"], '
+    "subnet_id = module.nat[0].private_openai_subnet_id, "
+    "security_group_id = module.nat[0].openai_task_security_group_id} : null}"
+)
+# The OpenAI task runs in the private-openai subnet, whose default route is the NAT gateway.
+EXPECTED_NAT_OUTPUTS = {
+    "private_openai_subnet_id": "${aws_subnet.private_openai.id}",
+    "openai_task_security_group_id": "${aws_security_group.openai_task.id}",
+}
+EXPECTED_REPOSITORY_URL_OUTPUT = "${module.ecr.repository_url}"
+# The ARN with its revision, so a run names the exact definition this apply registered.
+EXPECTED_ECS_OUTPUTS = {
+    "cluster_name": "${aws_ecs_cluster.this.name}",
+    "container_name": "${local.container_name}",
+    "task_definition_arns": (
+        "${{for variant, definition in aws_ecs_task_definition.this : variant => definition.arn}}"
+    ),
+}
 
 
 @cache
@@ -417,6 +448,13 @@ def _container_template_placeholders() -> set[str]:
         name
         for path in CONTAINER_TEMPLATES.iterdir()
         for name in TEMPLATE_PLACEHOLDER.findall(path.read_text())
+    }
+
+
+def _output_values(path: Path) -> dict[str, Any]:
+    """Each output's value in one outputs.tf, keyed by output name."""
+    return {
+        name: body["value"] for block in _parsed(path)["output"] for name, body in block.items()
     }
 
 
@@ -747,6 +785,38 @@ def test_image_digest_variable_is_null_until_the_first_push() -> None:
 )
 def test_image_digest_validation_accepts_only_a_sha256_digest(value: str, accepted: bool) -> None:
     assert _image_digest_accepted(value) is accepted
+
+
+# ---------- root outputs ----------
+def test_run_task_output_names_region_cluster_and_container() -> None:
+    run_task = _output_values(TERRAFORM / "outputs.tf")["run_task"]
+
+    settings = {key: run_task.get(key) for key in EXPECTED_RUN_TASK_SETTINGS}
+
+    assert settings == EXPECTED_RUN_TASK_SETTINGS
+
+
+def test_run_task_output_has_one_entry_per_task_variant() -> None:
+    variants = _output_values(TERRAFORM / "outputs.tf")["run_task"]["variants"]
+
+    assert sorted(variants) == sorted(_locals(ECS_MODULE / "main.tf")["task_variants"])
+
+
+def test_run_task_output_openai_variant_is_null_until_its_task_and_network_exist() -> None:
+    variants = _output_values(TERRAFORM / "outputs.tf")["run_task"]["variants"]
+
+    assert variants["openai"] == EXPECTED_RUN_TASK_OPENAI
+
+
+def test_run_task_output_reads_module_outputs_that_name_the_right_resources() -> None:
+    assert _output_values(ECS_MODULE / "outputs.tf") == EXPECTED_ECS_OUTPUTS
+    assert _output_values(TERRAFORM / "modules/nat/outputs.tf") == EXPECTED_NAT_OUTPUTS
+
+
+def test_repository_url_output_is_the_ecr_repository() -> None:
+    repository_url = _output_values(TERRAFORM / "outputs.tf")["repository_url"]
+
+    assert repository_url == EXPECTED_REPOSITORY_URL_OUTPUT
 
 
 # ---------- secrets ----------
