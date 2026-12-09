@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.fakes import FAKE_MODEL, ScriptedLLM
+from underwriting.adapters.ollama_llm import OllamaLLM
 from underwriting.cli import (
     EXIT_OK,
     EXIT_PERMANENT_FAILURE,
@@ -189,9 +190,15 @@ def test_build_llm_passes_request_timeout_to_backend() -> None:
     assert openai.calls == [("gpt-6.2-sol", 0.001)]
 
 
-def test_build_llm_default_backends_offer_only_openai_until_adapters_land() -> None:
-    with pytest.raises(ValueError, match=r"available: openai$"):
+def test_build_llm_default_backends_offer_ollama_and_openai_until_bedrock_lands() -> None:
+    with pytest.raises(ValueError, match=r"available: ollama, openai$"):
         build_llm({"UW_LLM_BACKEND": "gemini"})
+
+
+def test_build_llm_with_backend_ollama_returns_ollama_llm() -> None:
+    llm = build_llm({"UW_LLM_BACKEND": "ollama"})
+
+    assert isinstance(llm, OllamaLLM)
 
 
 # ---------- configure_logging: every line on stdout is redacted (WEE-7) ----------

@@ -108,8 +108,19 @@ def _openai_backend(
     return build_openai_llm(model, timeout_seconds, effort)
 
 
-# The Ollama (M3, WEE-8) and Bedrock (M6) adapters each add one entry here.
-BACKENDS: Mapping[str, LLMBuilder] = {"openai": _openai_backend}
+def _ollama_backend(model: str, timeout_seconds: float, env: Mapping[str, str]) -> LLMClient:
+    """Ollama reads its own model from ``UW_OLLAMA_MODEL`` (WEE-8), not ``UNDERWRITING_MODEL``.
+
+    ``UNDERWRITING_MODEL`` names a cloud model, so ``model`` is not used here.
+    Building makes no connection, so this runs in the fast tests.
+    """
+    from underwriting.adapters.ollama_llm import build_ollama_llm
+
+    return build_ollama_llm(env, timeout_seconds)
+
+
+# The Bedrock adapter (M6) adds one entry here.
+BACKENDS: Mapping[str, LLMBuilder] = {"openai": _openai_backend, "ollama": _ollama_backend}
 
 
 def build_llm(
