@@ -52,6 +52,84 @@ no secrets: `--env-file .env` passes the keys at run time, and the run calls the
 `IMAGE=<tag>` builds or checks another tag. The base is `python:3.12-slim` pinned by its
 multi-arch digest, so the same Dockerfile builds arm64 on a Mac and amd64 in CI.
 
+## Release to AWS (owner only)
+
+Every step here changes the shared account or costs money. Only the owner (Niraj) runs them,
+each on an explicit go-ahead. The network, ECR repository, cluster, log group and IAM roles
+must already exist ([infra/terraform/README.md](infra/terraform/README.md#applying)).
+
+1. Build the arm64 image. The task definitions run on ARM64.
+
+   ```bash
+   docker buildx build --platform linux/arm64 --load -t week9-intake:release .
+   ```
+
+2. Push it under a new tag, with Power User. Tags are immutable, so each release uses a new one.
+
+   ```bash
+   repo="$(terraform -chdir=infra/terraform output -raw repository_url)"
+   aws ecr get-login-password --profile cohort2-power --region us-east-1 \
+     | docker login --username AWS --password-stdin "${repo%%/*}"
+   tag="$(git rev-parse --short HEAD)"
+   docker tag week9-intake:release "$repo:$tag"
+   docker push "$repo:$tag"
+   ```
+
+3. Read the digest. The task definition pins the image by digest, never by tag.
+
+   ```bash
+   aws ecr describe-images --profile cohort2-power --region us-east-1 \
+     --repository-name cohort2-teamjulian-underwriting --image-ids imageTag="$tag" \
+     --query 'imageDetails[0].imageDigest' --output text
+   ```
+
+4. Put the OpenAI key into the empty secret from your own shell, once after the secret is
+   created. The value never enters Terraform state, the repo, a command line or an assistant's
+   context.
+
+   ```bash
+   read -rs OPENAI_KEY_VALUE    # paste the key; nothing is echoed
+   printf '%s' "$OPENAI_KEY_VALUE" | aws secretsmanager put-secret-value \
+     --profile cohort2-power --region us-east-1 \
+     --secret-id cohort2-teamjulian-underwriting-openai-api-key --secret-string file:///dev/stdin
+   unset OPENAI_KEY_VALUE
+   ```
+
+5. Create the task definition and the OpenAI variant's NAT path, with Admin.
+
+   ```bash
+   AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply \
+     -var image_digest=sha256:<digest> -var enable_openai_variant=true
+   ```
+
+6. Start the task, with Admin. The script builds `aws ecs run-task` from the `run_task` output,
+   prints it, then runs it. An optional third argument is an input path inside the image.
+
+   ```bash
+   scripts/aws_run_task.sh openai cohort2-admin
+   scripts/aws_run_task.sh openai cohort2-admin data/applications/app_002_high_risk.json
+   ```
+
+7. Read the result, with Power User: the task's exit code, then its log lines.
+
+   ```bash
+   aws ecs describe-tasks --profile cohort2-power --region us-east-1 \
+     --cluster cohort2-teamjulian-underwriting --tasks <task-arn> \
+     --query 'tasks[0].[lastStatus,containers[0].exitCode,stoppedReason]'
+   aws logs tail /cohort2-teamjulian-underwriting/intake --profile cohort2-power --region us-east-1 --since 1h
+   ```
+
+8. Turn the OpenAI variant off the same hour, with Admin. This destroys the NAT path only.
+   Leaving out `image_digest` also removes the task definition, which costs nothing either way.
+
+   ```bash
+   AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply -var enable_openai_variant=false
+   ```
+
+The NAT gateway with its public IP costs about $1.20 a day and the interface endpoints about $1
+a day (PLAN.md §4). Run `terraform destroy` when no run is planned. The repository address and
+the task ARN contain the account id, so crop it out of any screenshot.
+
 ## Layout
 
 ```

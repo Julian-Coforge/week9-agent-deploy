@@ -1,0 +1,24 @@
+[
+  {
+    "name": "${container_name}",
+    "image": "${repository_url}@${image_digest}",
+    "essential": true,
+    "readonlyRootFilesystem": true,
+    "command": ["run", "docs/test_input.json"],
+    "environment": [
+      { "name": "UW_LLM_BACKEND", "value": "openai" },
+      { "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" }
+    ],
+    "secrets": [
+      { "name": "OPENAI_API_KEY", "valueFrom": "${openai_secret_arn}" }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group_name}",
+        "awslogs-region": "${region}",
+        "awslogs-stream-prefix": "openai"
+      }
+    }
+  }
+]

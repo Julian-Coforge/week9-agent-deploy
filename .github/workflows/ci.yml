@@ -52,7 +52,8 @@ jobs:
   mutation:
     name: Mutation check (each guard fails when broken)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Each row reruns the fast tests: 143 rows took 9m28s and 10m12s on 2026-12-09.
+    timeout-minutes: 20
     needs: quality
     steps:
       - uses: actions/checkout@v7
