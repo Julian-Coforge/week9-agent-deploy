@@ -558,3 +558,16 @@ old = '''    if args.command == PROBE_COMMAND:
         return airgap_probe(out)
 '''
 new = ''
+
+# ---------- Bedrock variant (M6, infra/bedrock-variant) ----------
+[[mutation]]
+name = "the Bedrock task role may call every Bedrock action"
+file = "infra/terraform/modules/iam/policies/task_bedrock.json.tftpl"
+old = '"bedrock:InvokeModel"'
+new = '"bedrock:*"'
+
+[[mutation]]
+name = "the Bedrock task role may invoke any model"
+file = "infra/terraform/modules/iam/policies/task_bedrock.json.tftpl"
+old = '"Resource": ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]'
+new = '"Resource": ["*"]'

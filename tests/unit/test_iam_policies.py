@@ -29,6 +29,7 @@ EXPECTED_ACTIONS = {
         "logs:PutLogEvents",
     },
     "execution_secret": {"secretsmanager:GetSecretValue"},
+    "task_bedrock": {"bedrock:InvokeModel"},
 }
 # The only Resource wildcards allowed (PLAN.md §9, D10), as (action, resource) pairs. ECR cannot
 # scope a pull token. Log streams are named after the task id, so the stream part of the ARN is
@@ -38,6 +39,10 @@ ALLOWED_WILDCARD_RESOURCES = {
     ("logs:CreateLogStream", "${log_group_arn}:log-stream:*"),
     ("logs:PutLogEvents", "${log_group_arn}:log-stream:*"),
 }
+# GPT-6.2 Sol on Bedrock is called through the us.openai.gpt-6.2-sol inference profile. IAM checks
+# the profile and the model in each Region the profile routes to, which from us-east-1 is
+# us-east-1 only (PLAN.md §9). The root builds both ARNs once.
+BEDROCK_MODEL_RESOURCES = ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]
 # The account is shared with other teams, so this keeps out other accounts, not other teams
 # (DEPLOYMENT.md §A). Terraform fills in the account id at apply time.
 SOURCE_ACCOUNT_CONDITION = {"StringEquals": {"aws:SourceAccount": "${account_id}"}}
@@ -94,13 +99,19 @@ def _wildcard_actions(policy: str) -> list[str]:
 
 # ---------- exact actions ----------
 @pytest.mark.parametrize("policy", EXPECTED_ACTIONS, ids=str)
-def test_execution_policy_actions_equal_expected_set(policy: str) -> None:
+def test_permission_policy_actions_equal_expected_set(policy: str) -> None:
     assert _actions(policy) == EXPECTED_ACTIONS[policy]
 
 
 def test_policy_templates_equal_expected_set() -> None:
     # A template missing from EXPECTED_ACTIONS would grant actions no test has listed.
     assert set(TEMPLATES) == {*EXPECTED_ACTIONS, TRUST}
+
+
+def test_task_role_bedrock_variant_allows_only_invoke_model_on_listed_arns() -> None:
+    grants = [(_as_list(s["Action"]), _as_list(s["Resource"])) for s in _statements("task_bedrock")]
+
+    assert grants == [(["bedrock:InvokeModel"], BEDROCK_MODEL_RESOURCES)]
 
 
 # ---------- wildcards ----------

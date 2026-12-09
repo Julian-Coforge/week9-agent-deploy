@@ -21,7 +21,7 @@ wildcards, the trust condition, and that every granted action has a row below.
 | Execution, both variants | `logs:PutLogEvents` | Same | Ship container stdout. Stream names contain the task id, so the stream part is a wildcard inside this one group |
 | Execution, openai variant only | `secretsmanager:GetSecretValue` | The one secret ARN | Inject `OPENAI_API_KEY` at start, never baked into the image. The bedrock execution role cannot read it |
 | Task, openai variant | none | | The app calls no AWS API. An empty role shows that |
-| Task, bedrock variant | none yet | | `bedrock:InvokeModel` on the listed model ARNs arrives with the Bedrock variant (M6), with its own row |
+| Task, bedrock variant | `bedrock:InvokeModel` | The `us.openai.gpt-6.2-sol` inference-profile ARN in us-east-1, plus the `openai.gpt-6.2-sol` foundation-model ARN in us-east-1 (the only Region the profile routes to from us-east-1, PLAN.md §9) | The only AWS call the agent makes. Converse is authorised by this action |
 | Trust policy, all roles | `sts:AssumeRole` by `ecs-tasks.amazonaws.com` | Condition `aws:SourceAccount` equals this account | Only ECS tasks in this account can assume the roles |
 
 The account is shared with other cohort teams, so `aws:SourceAccount` keeps out other accounts
