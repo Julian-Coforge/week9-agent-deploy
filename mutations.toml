@@ -628,3 +628,34 @@ name = "the secretsmanager endpoint falls back to the VPC's default security gro
 file = "infra/terraform/modules/nat/main.tf"
 old = 'security_group_ids  = [var.endpoint_security_group_id]'
 new = 'security_group_ids  = []'
+
+# ---------- ecr (M5, infra/ecr-ecs) ----------
+[[mutation]]
+name = "a pushed ECR tag can be moved to another image"
+file = "infra/terraform/modules/ecr/main.tf"
+old = 'image_tag_mutability = "IMMUTABLE"'
+new = 'image_tag_mutability = "MUTABLE"'
+
+[[mutation]]
+name = "ECR does not scan a pushed image"
+file = "infra/terraform/modules/ecr/main.tf"
+old = 'scan_on_push = true'
+new = 'scan_on_push = false'
+
+[[mutation]]
+name = "terraform destroy fails on a repository that still holds images"
+file = "infra/terraform/modules/ecr/main.tf"
+old = 'force_delete = true'
+new = 'force_delete = false'
+
+[[mutation]]
+name = "the repository is named other than the ARN the execution roles may pull from"
+file = "infra/terraform/modules/ecr/main.tf"
+old = 'name = var.prefix'
+new = 'name = "${var.prefix}-intake"'
+
+[[mutation]]
+name = "the ECR module names its repository from another prefix"
+file = "infra/terraform/main.tf"
+old = 'prefix = local.prefix'
+new = 'prefix = "underwriting"'

@@ -204,6 +204,9 @@ EXPECTED_NAT_MODULE_INPUTS = {
     "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
 }
 
+# ---------- ecr (PLAN.md §9, §10) ----------
+EXPECTED_ECR_MODULE_INPUTS = {"source": "./modules/ecr", "prefix": "${local.prefix}"}
+
 
 @cache
 def _parsed(path: Path) -> dict[str, Any]:
@@ -328,6 +331,17 @@ def _nat_switch() -> dict[str, Any]:
         "count": _module_call("nat").get("count"),
         "variable": {key: variable.get(key) for key in ("type", "default")},
     }
+
+
+def _only(module: str, kind: str) -> dict[str, Any]:
+    """The body of the one resource of this type in this module."""
+    [resource] = [resource for resource in _of_kind(kind) if resource.module == module]
+    return resource.body
+
+
+def _as_root_reference(module_value: str) -> str:
+    """A module's name, written as the root writes it: var.prefix there is local.prefix here."""
+    return module_value.replace("${var.prefix}", "${local.prefix}")
 
 
 def _modules_declaring(kinds: set[str]) -> set[str]:
@@ -536,6 +550,30 @@ def test_nat_resources_are_gated_by_enable_openai_variant() -> None:
 
 def test_openai_task_security_group_egress_is_443_to_the_internet_only() -> None:
     assert _rules_on("egress", OPENAI_TASK_SG) == EXPECTED_OPENAI_TASK_EGRESS
+
+
+# ---------- ecr ----------
+def test_ecr_repository_tags_are_immutable() -> None:
+    # A pushed tag can never point at another image, so a digest read once stays the release.
+    assert _only("ecr", "aws_ecr_repository")["image_tag_mutability"] == "IMMUTABLE"
+
+
+def test_ecr_repository_scans_on_push() -> None:
+    scanning = _only("ecr", "aws_ecr_repository")["image_scanning_configuration"]
+
+    assert scanning == [{"scan_on_push": True}]
+
+
+def test_ecr_repository_is_deleted_with_its_images() -> None:
+    # terraform destroy removes a repository that still holds the pushed image (PLAN.md §10).
+    assert _only("ecr", "aws_ecr_repository")["force_delete"] is True
+
+
+def test_ecr_repository_name_matches_the_repository_arn_the_roles_may_pull() -> None:
+    name = _as_root_reference(_only("ecr", "aws_ecr_repository")["name"])
+
+    assert _locals(TERRAFORM / "main.tf")["repository_arn"].endswith(f":repository/{name}")
+    assert _module_call("ecr") == EXPECTED_ECR_MODULE_INPUTS
 
 
 # ---------- secrets ----------

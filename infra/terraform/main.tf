@@ -68,6 +68,12 @@ module "endpoints" {
   endpoint_security_group_id = module.network.endpoint_security_group_id
 }
 
+module "ecr" {
+  source = "./modules/ecr"
+
+  prefix = local.prefix
+}
+
 # The internet path exists only while the OpenAI demo runs (PLAN.md §2a). Turning the variable
 # off and applying destroys it and leaves the Bedrock path untouched.
 module "nat" {
