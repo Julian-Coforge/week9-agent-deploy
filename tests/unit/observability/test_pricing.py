@@ -18,6 +18,11 @@ def test_pricing_for_gpt_6_2_sol_returns_configured_price() -> None:
     assert call_cost_usd("gpt-6.2-sol", 712, 214) == pytest.approx(0.003564)
 
 
+def test_pricing_for_ollama_model_returns_zero_cost() -> None:
+    # Runs on our own hardware: no per-token charge (PLAN.md §4). The M0 baseline token counts.
+    assert call_cost_usd("llama3.2:3b", 1220, 145) == 0.0
+
+
 def test_call_cost_usd_dated_gpt_6_2_sol_id_uses_base_price() -> None:
     # The API echoes a dated snapshot id; an unpriced id would fail the run.
     assert call_cost_usd("gpt-6.2-sol-2026-11-20", 712, 214) == pytest.approx(0.003564)

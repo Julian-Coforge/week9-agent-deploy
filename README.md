@@ -24,9 +24,18 @@ uw run docs/test_input.json --step intake
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `UW_LLM_BACKEND` | `openai` | `openai` today (the OpenAI Responses API, key in `OPENAI_API_KEY`); `ollama` arrives in M3 and `bedrock` in M6. Any other value fails with a `ValueError`. |
+| `UW_LLM_BACKEND` | `openai` | `openai` (the OpenAI Responses API, key in `OPENAI_API_KEY`) or `ollama` (a local Ollama server, no key); `bedrock` arrives in M6. Any other value fails with a `ValueError`. |
 | `UNDERWRITING_MODEL` | `gpt-6.2-sol` | Model ID passed to the backend. It must have a price in `observability/pricing.py`. |
 | `UNDERWRITING_EFFORT` | `low` | Reasoning effort: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. GPT-6.2 Sol rejects `none`. |
+| `OLLAMA_HOST` | `http://localhost:11434` | `ollama` backend only. Where the Ollama server listens. `ollama:11434` without a scheme also works. |
+| `UW_OLLAMA_MODEL` | `llama3.2:3b` | `ollama` backend only. The Ollama model; `UNDERWRITING_MODEL` is not used by this backend. |
+
+To run on Ollama instead (on-prem, $0 per run; see [onprem/README.md](onprem/README.md)):
+
+```bash
+ollama pull llama3.2:3b    # once, on a connected machine
+UW_LLM_BACKEND=ollama uw run docs/test_input.json --step intake
+```
 
 Each run prints the profile, then the model, token counts and cost for every call. Stdout is the log stream on Fargate, so the printed profile and every log line pass through the PII redaction filter (PLAN.md §5): names, dates of birth, national IDs, emails, postcodes and the submitted text show as `[REDACTED]`.
 

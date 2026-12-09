@@ -266,3 +266,46 @@ name = "fast tests cannot see an exported OpenAI key"
 file = "tests/conftest.py"
 old = '("OPENAI_", "ANTHROPIC_", "AWS_", "OLLAMA_")'
 new = '("ANTHROPIC_", "AWS_", "OLLAMA_")'
+
+[[mutation]]
+name = "a refused Ollama connection is provider-unavailable, not retried"
+file = "src/underwriting/adapters/ollama_llm.py"
+old = 'raise ProviderUnavailableError('
+new = 'raise TransientError('
+
+[[mutation]]
+name = "an Ollama server error is retryable and a client error is not"
+file = "src/underwriting/adapters/ollama_llm.py"
+old = 'return TransientError if status >= _FIRST_SERVER_ERROR else PermanentError'
+new = 'return PermanentError'
+
+[[mutation]]
+name = "Ollama output cut off at max_tokens fails permanently"
+file = "src/underwriting/adapters/ollama_llm.py"
+old = 'if reply.get("done_reason") == _TRUNCATED:'
+new = 'if False:'
+
+[[mutation]]
+name = "Ollama runs at temperature 0"
+file = "src/underwriting/adapters/ollama_llm.py"
+old = '"options": {"temperature": 0, "num_predict": request.max_tokens}'
+new = '"options": {"temperature": 0.8, "num_predict": request.max_tokens}'
+
+[[mutation]]
+name = "llama3.2:3b is priced at zero"
+file = "src/underwriting/observability/pricing.py"
+old = '"llama3.2:3b": ModelPrice(input_usd_per_million=0.00, output_usd_per_million=0.00)'
+new = '"llama3.2:3b": ModelPrice(input_usd_per_million=0.00, output_usd_per_million=1.00)'
+
+[[mutation]]
+name = "UW_LLM_BACKEND=ollama selects the Ollama adapter"
+file = "src/underwriting/cli.py"
+old = '"ollama": _ollama_backend}'
+new = '}'
+
+[[mutation]]
+name = "core may not import the standard library's HTTP clients"
+file = "tests/test_style_guard.py"
+old = '''    "urllib",
+    "http.client",'''
+new = '''    "http.client",'''

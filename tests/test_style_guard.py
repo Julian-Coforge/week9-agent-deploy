@@ -33,6 +33,9 @@ FORBIDDEN_IN_CORE = (
     "httpx",
     "httpx2",
     "requests",
+    # The standard library's HTTP clients too: only an adapter may make a request (WEE-8).
+    "urllib",
+    "http.client",
 )
 # Everything that ships, found by a glob so a new file is covered the day it is added.
 SHIPPED_FILES = sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")])
@@ -40,6 +43,8 @@ SHIPPED_FILES = sorted([*(ROOT / "src").rglob("*.py"), *(ROOT / "scripts").rglob
 # touches one adapter. Adding an importer is a design change: update this table and PLAN.md.
 SDK_OWNERS = {
     "openai": ["src/underwriting/adapters/openai_llm.py"],
+    # Ollama has no SDK here: the adapter speaks its HTTP API with the standard library (WEE-8).
+    "urllib": ["src/underwriting/adapters/ollama_llm.py"],
 }
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
 # One assert is the ideal; several are fine when they describe one behaviour.
@@ -221,6 +226,10 @@ def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
     assert _importers_of("openai") == SDK_OWNERS["openai"]
 
 
+def test_only_the_ollama_adapter_imports_urllib() -> None:
+    assert _importers_of("urllib") == SDK_OWNERS["urllib"]
+
+
 # ---------- the import scanner itself ----------
 # An import form the scanner cannot see is an import it cannot forbid.
 @pytest.mark.parametrize(
@@ -240,6 +249,8 @@ def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
         ("from httpx import Client", "httpx"),
         ("import httpx2", "httpx2"),
         ("import requests.adapters", "requests"),
+        ("import urllib.request", "urllib"),
+        ("from http.client import HTTPConnection", "http.client"),
     ],
     ids=[
         "import",
@@ -256,6 +267,8 @@ def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
         "httpx",
         "httpx2",
         "requests",
+        "urllib",
+        "http_client",
     ],
 )
 def test_import_scanner_sees_every_import_form(source: str, forbidden: str) -> None:

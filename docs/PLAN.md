@@ -472,7 +472,7 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - Isolation guard: fast tests cannot see `OPENAI_*` variables, as already holds for `ANTHROPIC_*` (which stays blocked)
 - `test_real_openai_complete_returns_text` (`slow` and `eval`, in `tests/eval/test_real_openai.py`; written, not yet run), then the paid baseline run recorded in `eval/baseline/`
 
-**M3 (Julian)**
+**M3 (Julian)** Code landed on `feat/ollama-adapter`. The adapter speaks Ollama's HTTP API with the standard library (`urllib`), so there is no new dependency and nothing extra in the air-gapped image. `urllib` and `http.client` joined `FORBIDDEN_IN_CORE`, and `SDK_OWNERS` has a `urllib` row for the Ollama adapter only. Connection refused or an unknown host is `ProviderUnavailableError`; a timeout or HTTP 5xx is transient; HTTP 404 (model not pulled), any other status, a non-JSON body or output cut off at `max_tokens` is permanent. The model comes from `UW_OLLAMA_MODEL`, not `UNDERWRITING_MODEL`.
 - `ollama_complete_maps_request_to_chat_payload`
 - `ollama_complete_parses_response_into_llm_response`
 - `ollama_complete_with_connection_refused_raises_llm_unavailable`
