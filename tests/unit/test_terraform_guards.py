@@ -7,6 +7,7 @@ AWS credentials are needed (PLAN.md §9, §10).
 
 from collections.abc import Iterator
 from functools import cache
+from ipaddress import ip_network
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -69,6 +70,62 @@ class Resource(NamedTuple):
     body: dict[str, Any]
 
 
+Peer = tuple[tuple[str, str], ...]
+
+
+class SecurityGroupRule(NamedTuple):
+    """One standalone rule: the group it belongs to, what it allows, and the other side."""
+
+    module: str
+    security_group_id: str
+    ip_protocol: str
+    from_port: int | None
+    to_port: int | None
+    peer: Peer  # every source or destination argument the rule sets, sorted
+
+
+# ---------- network (PLAN.md §2a, §9) ----------
+RULE_TYPES = {
+    "ingress": "aws_vpc_security_group_ingress_rule",
+    "egress": "aws_vpc_security_group_egress_rule",
+}
+# The arguments that name a rule's other side. A rule sets exactly one of them.
+PEER_ARGUMENTS = ("cidr_ipv4", "cidr_ipv6", "prefix_list_id", "referenced_security_group_id")
+# Security groups as each module refers to them.
+BEDROCK_TASK_SG = ("network", "${aws_security_group.bedrock_task.id}")
+ENDPOINT_SG = ("network", "${aws_security_group.endpoint.id}")
+HTTPS = ("tcp", 443, 443)
+FROM_BEDROCK_TASK: Peer = (
+    ("referenced_security_group_id", "${aws_security_group.bedrock_task.id}"),
+)
+TO_ENDPOINTS: Peer = (("referenced_security_group_id", "${aws_security_group.endpoint.id}"),)
+# ECR image layers are served from S3, outside the VPC CIDR, through the S3 gateway endpoint.
+TO_S3: Peer = (("prefix_list_id", "${data.aws_ec2_managed_prefix_list.s3.id}"),)
+# Only the endpoint security group admits anything. Nothing can open a connection to a task.
+SECURITY_GROUPS_WITH_INGRESS = {ENDPOINT_SG}
+# Only tasks open connections. The endpoint security group has no egress rule at all.
+SECURITY_GROUPS_WITH_EGRESS = {BEDROCK_TASK_SG}
+EXPECTED_INGRESS_RULES = [
+    SecurityGroupRule("network", "${aws_security_group.endpoint.id}", *HTTPS, FROM_BEDROCK_TASK),
+]
+EXPECTED_NETWORK_MODULE_INPUTS = {
+    "source": "./modules/network",
+    "prefix": "${local.prefix}",
+    "vpc_cidr": "${local.vpc_cidr}",
+    "bedrock_subnet_cidr": "${local.subnet_cidrs.private_bedrock}",
+    "availability_zone": "${local.availability_zone}",
+}
+EXPECTED_VPC_SETTINGS = {
+    "cidr_block": "${var.vpc_cidr}",
+    # Private DNS on the interface endpoints needs both.
+    "enable_dns_support": True,
+    "enable_dns_hostnames": True,
+}
+# Ranges already taken in the shared account; 172.31.0.0/16 is the default VPC. Ours must not
+# equal or overlap any of them.
+TAKEN_CIDRS = ["10.0.0.0/16", "10.40.0.0/16", "10.43.0.0/16", "10.50.0.0/16", "172.31.0.0/16"]
+
+
 @cache
 def _parsed(path: Path) -> dict[str, Any]:
     # parses().serialize() is typed (StartRule -> Any); hcl2.loads returns a bare dict, which
@@ -104,6 +161,50 @@ def _resources(path: Path) -> list[Resource]:
 
 def _resource_types(paths: list[Path]) -> set[str]:
     return {resource.kind for path in paths for resource in _resources(path)}
+
+
+def _all_resources() -> list[Resource]:
+    return [resource for path in _tf_files() for resource in _resources(path)]
+
+
+def _of_kind(kind: str) -> list[Resource]:
+    return [resource for resource in _all_resources() if resource.kind == kind]
+
+
+def _peer(body: dict[str, Any]) -> Peer:
+    return tuple(sorted((key, str(body[key])) for key in PEER_ARGUMENTS if key in body))
+
+
+def _rules(direction: str) -> list[SecurityGroupRule]:
+    return sorted(
+        SecurityGroupRule(
+            rule.module,
+            rule.body["security_group_id"],
+            rule.body["ip_protocol"],
+            rule.body.get("from_port"),
+            rule.body.get("to_port"),
+            _peer(rule.body),
+        )
+        for rule in _of_kind(RULE_TYPES[direction])
+    )
+
+
+def _groups_with_rules(direction: str) -> set[tuple[str, str]]:
+    return {(rule.module, rule.security_group_id) for rule in _rules(direction)}
+
+
+def _rules_on(direction: str, group: tuple[str, str]) -> list[SecurityGroupRule]:
+    return [rule for rule in _rules(direction) if (rule.module, rule.security_group_id) == group]
+
+
+def _overlapping_taken_ranges(cidr: str) -> list[str]:
+    ours = ip_network(cidr)
+    return [taken for taken in TAKEN_CIDRS if ours.overlaps(ip_network(taken))]
+
+
+def _vpc_settings() -> dict[str, Any]:
+    [vpc] = _of_kind("aws_vpc")
+    return {key: vpc.body.get(key) for key in EXPECTED_VPC_SETTINGS}
 
 
 def _name_prefix(path: Path) -> str:
@@ -185,6 +286,52 @@ def test_policy_values_name_one_repository_and_one_log_group() -> None:
     policy_values = {key: root_locals.get(key) for key in EXPECTED_POLICY_VALUES}
 
     assert policy_values == EXPECTED_POLICY_VALUES
+
+
+# ---------- network: security groups ----------
+def test_task_security_group_has_no_ingress_rules() -> None:
+    assert _groups_with_rules("ingress") == SECURITY_GROUPS_WITH_INGRESS
+
+
+def test_endpoint_security_group_has_no_egress_rules() -> None:
+    assert _groups_with_rules("egress") == SECURITY_GROUPS_WITH_EGRESS
+
+
+def test_endpoint_security_group_admits_443_from_task_security_groups_only() -> None:
+    assert _rules("ingress") == EXPECTED_INGRESS_RULES
+
+
+def test_task_security_group_egress_is_443_only() -> None:
+    ports = {
+        (rule.ip_protocol, rule.from_port, rule.to_port)
+        for rule in _rules_on("egress", BEDROCK_TASK_SG)
+    }
+
+    assert ports == {HTTPS}
+
+
+def test_task_security_group_egress_reaches_endpoints_and_s3_only() -> None:
+    peers = [rule.peer for rule in _rules_on("egress", BEDROCK_TASK_SG)]
+
+    assert sorted(peers) == sorted([TO_ENDPOINTS, TO_S3])
+
+
+# ---------- network: VPC ----------
+def test_network_module_inputs_come_from_root_locals() -> None:
+    assert _module_call("network") == EXPECTED_NETWORK_MODULE_INPUTS
+
+
+def test_vpc_uses_root_cidr_with_dns_support_and_hostnames() -> None:
+    assert _vpc_settings() == EXPECTED_VPC_SETTINGS
+
+
+def test_vpc_cidr_overlaps_no_taken_range() -> None:
+    assert _overlapping_taken_ranges(_locals(TERRAFORM / "main.tf")["vpc_cidr"]) == []
+
+
+def test_overlap_check_when_range_sits_inside_a_taken_one_reports_it() -> None:
+    # The check itself, so the test above cannot pass by never finding anything.
+    assert _overlapping_taken_ranges("10.40.128.0/17") == ["10.40.0.0/16"]
 
 
 # ---------- secrets ----------

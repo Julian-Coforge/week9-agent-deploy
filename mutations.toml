@@ -439,3 +439,52 @@ file = "tests/test_style_guard.py"
 old = '''    "urllib",
     "http.client",'''
 new = '''    "http.client",'''
+
+# ---------- network (M5, infra/network) ----------
+[[mutation]]
+name = "a task security group admits inbound traffic"
+file = "infra/terraform/modules/network/main.tf"
+old = 'security_group_id            = aws_security_group.endpoint.id'
+new = 'security_group_id            = aws_security_group.bedrock_task.id'
+
+[[mutation]]
+name = "the endpoint security group may send traffic"
+file = "infra/terraform/modules/network/main.tf"
+old = 'security_group_id            = aws_security_group.bedrock_task.id'
+new = 'security_group_id            = aws_security_group.endpoint.id'
+
+[[mutation]]
+name = "an endpoint admits an address range, not only the task security groups"
+file = "infra/terraform/modules/network/main.tf"
+old = 'referenced_security_group_id = aws_security_group.bedrock_task.id'
+new = 'cidr_ipv4                    = "10.90.0.0/16"'
+
+[[mutation]]
+name = "the Bedrock task may send on ports other than 443"
+file = "infra/terraform/modules/network/main.tf"
+old = 'from_port         = 443'
+new = 'from_port         = 0'
+
+[[mutation]]
+name = "the Bedrock task may send to any address"
+file = "infra/terraform/modules/network/main.tf"
+old = 'prefix_list_id    = data.aws_ec2_managed_prefix_list.s3.id'
+new = 'cidr_ipv4         = "0.0.0.0/0"'
+
+[[mutation]]
+name = "the VPC overlaps a range already taken in the shared account"
+file = "infra/terraform/main.tf"
+old = 'vpc_cidr = "10.90.0.0/16"'
+new = 'vpc_cidr = "10.40.0.0/16"'
+
+[[mutation]]
+name = "the network module writes its own VPC range instead of the root's"
+file = "infra/terraform/main.tf"
+old = 'vpc_cidr            = local.vpc_cidr'
+new = 'vpc_cidr            = "10.90.0.0/16"'
+
+[[mutation]]
+name = "the VPC gives no DNS hostnames, so endpoint private DNS does not resolve"
+file = "infra/terraform/modules/network/main.tf"
+old = 'enable_dns_hostnames = true'
+new = 'enable_dns_hostnames = false'

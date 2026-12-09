@@ -9,6 +9,16 @@ locals {
   # and the secret and nothing else.
   repository_arn = "arn:aws:ecr:${local.region}:${local.account_id}:repository/${local.prefix}"
   log_group_arn  = "arn:aws:logs:${local.region}:${local.account_id}:log-group:/${local.prefix}/intake"
+
+  # Clear of every range already taken in the shared account (a fast test lists them).
+  vpc_cidr = "10.90.0.0/16"
+  # One AZ for every subnet: a one-off lab task does not need a second, and each AZ adds a copy
+  # of every interface endpoint (PLAN.md §4).
+  availability_zone = "${local.region}a"
+  # Every subnet's range is numbered here, so no two modules can pick the same one.
+  subnet_cidrs = {
+    private_bedrock = cidrsubnet(local.vpc_cidr, 8, 0)
+  }
 }
 
 # No profile here: the owner passes AWS_PROFILE, so the admin role is chosen per command.
@@ -35,4 +45,13 @@ module "iam" {
   account_id     = local.account_id
   repository_arn = local.repository_arn
   log_group_arn  = local.log_group_arn
+}
+
+module "network" {
+  source = "./modules/network"
+
+  prefix              = local.prefix
+  vpc_cidr            = local.vpc_cidr
+  bedrock_subnet_cidr = local.subnet_cidrs.private_bedrock
+  availability_zone   = local.availability_zone
 }
