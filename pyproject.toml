@@ -9,10 +9,12 @@ description = "Week 9: the Week 8 intake agent deployed to AWS (ECR + ECS/Fargat
 readme = "README.md"
 requires-python = ">=3.12"
 # Pin each one exactly: the image build and the air-gap tarball must be reproducible on both
-# machines. Versions match the Week 8 venv the intake agent was tested with (WEE-5). boto3
-# arrives in M6 (Bedrock).
+# machines. Versions match the Week 8 venv the intake agent was tested with (WEE-5).
 dependencies = [
     # The adapter tests list every SDK error class, so an upgrade is a reviewed change.
+    # boto3 is the Bedrock backend (M6). Its tests list every botocore error class and every
+    # error the Converse operation declares, for the same reason.
+    "boto3==1.44.21",
     "openai==3.66.0",
     "pydantic==2.14.4",
     "python-dotenv==1.2.4",
@@ -38,6 +40,11 @@ dev = [
     "python-hcl2==8.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.6",
+    # boto3 ships no types and mypy and pyright both run strict (M6). Type stubs only, so they
+    # stay out of the image: the adapter imports the client type under TYPE_CHECKING.
+    "botocore-stubs==1.43.126",
+    "types-boto3[bedrock-runtime]==1.44.21",
+    "types-boto3-bedrock-runtime==1.44.8",
 ]
 
 [tool.hatch.build.targets.wheel]

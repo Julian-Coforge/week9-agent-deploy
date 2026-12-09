@@ -33,6 +33,10 @@ PRICES: dict[str, ModelPrice] = {
     # Week 9 default for the OpenAI API backend (PLAN.md D15, §4). Read 2026-12-08.
     # Reasoning tokens bill as output and are inside the output count the API reports.
     "gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00),
+    # Bedrock backend (M6): the same model through the US inference profile, the id the
+    # adapter sends and reports (D12). Geo CRIS row of the Bedrock model card, read 2026-12-08
+    # (PLAN.md §4). 10% over the API rate.
+    "us.openai.gpt-6.2-sol": ModelPrice(input_usd_per_million=2.20, output_usd_per_million=11.00),
     # On-prem backend (M3, WEE-8): runs on our own hardware, so no per-token charge (§4).
     # Priced at zero on purpose, so the run still logs a cost line like the cloud backends.
     "llama3.2:3b": ModelPrice(input_usd_per_million=0.00, output_usd_per_million=0.00),

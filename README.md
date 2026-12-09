@@ -24,9 +24,12 @@ uw run docs/test_input.json --step intake
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `UW_LLM_BACKEND` | `openai` | `openai` (the OpenAI Responses API, key in `OPENAI_API_KEY`) or `ollama` (a local Ollama server, no key); `bedrock` arrives in M6. Any other value fails with a `ValueError`. |
-| `UNDERWRITING_MODEL` | `gpt-6.2-sol` | Model ID passed to the backend. It must have a price in `observability/pricing.py`. |
-| `UNDERWRITING_EFFORT` | `low` | Reasoning effort: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. GPT-6.2 Sol rejects `none`. |
+| `UW_LLM_BACKEND` | `openai` | `openai` (the OpenAI Responses API, key in `OPENAI_API_KEY`), `bedrock` (the Bedrock Converse API, AWS credentials) or `ollama` (a local Ollama server, no key). Any other value fails with a `ValueError`. |
+| `UNDERWRITING_MODEL` | `gpt-6.2-sol` | Model ID for the `openai` backend. It must have a price in `observability/pricing.py`. |
+| `UNDERWRITING_EFFORT` | `low` | Reasoning effort: `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. GPT-6.2 Sol rejects `none`. The `bedrock` backend accepts `low` to `max` and fails on any other value before it calls. |
+| `UW_BEDROCK_MODEL_ID` | `us.openai.gpt-6.2-sol` | `bedrock` backend only. The inference profile to call; `UNDERWRITING_MODEL` is not used by this backend, because Bedrock cannot invoke the bare model id (PLAN.md D12). Blank means the default. |
+| `AWS_REGION` | `us-east-1` | `bedrock` backend only. Passed to boto3 explicitly. Blank means the default. |
+| `AWS_PROFILE` | none | `bedrock` backend, local runs only: the profile boto3 signs with (`cohort2-power`). On ECS the task role supplies credentials. |
 | `OLLAMA_HOST` | `http://localhost:11434` | `ollama` backend only. Where the Ollama server listens. `ollama:11434` without a scheme also works. |
 | `UW_OLLAMA_MODEL` | `llama3.2:3b` | `ollama` backend only. The Ollama model; `UNDERWRITING_MODEL` is not used by this backend. |
 
@@ -36,6 +39,17 @@ To run on Ollama instead (on-prem, $0 per run; see [onprem/README.md](onprem/REA
 ollama pull llama3.2:3b    # once, on a connected machine
 UW_LLM_BACKEND=ollama uw run docs/test_input.json --step intake
 ```
+
+To run on Bedrock (paid, about $0.01 per run by the PLAN.md §4 estimate; sign in first with `aws sso login --sso-session cohort2`):
+
+```bash
+AWS_PROFILE=cohort2-power UW_LLM_BACKEND=bedrock uw run docs/test_input.json --step intake --request-timeout 120
+```
+
+The first request with a new output schema can take about 90 seconds while Bedrock compiles
+the schema, and AWS recommends a read timeout of at least 120 seconds. The default
+`--request-timeout` is 60, so pass `--request-timeout 120` on the first run after a prompt or
+schema change.
 
 Each run prints the profile, then the model, token counts and cost for every call. Stdout is the log stream on Fargate, so the printed profile and every log line pass through the PII redaction filter (PLAN.md §5): names, dates of birth, national IDs, emails, postcodes and the submitted text show as `[REDACTED]`.
 
@@ -158,6 +172,14 @@ Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is t
 | `make test-slow` | tests marked `slow` against real local services, leaving out paid `eval` tests |
 | `make image-check` | the `slow` image tests against a built image (`IMAGE`, default `week9-intake:local`) |
 | `pytest -m eval` | paid model calls, manual only |
+
+The real Bedrock check makes one paid call of a fraction of a cent, so it is marked `eval` as
+well as `slow` and runs only on the owner's go-ahead. It skips when `AWS_PROFILE` is not set.
+
+```bash
+aws sso login --sso-session cohort2
+AWS_PROFILE=cohort2-power pytest -m eval -rs tests/integration/test_real_bedrock.py
+```
 
 Fast tests cannot open a connection or see `OPENAI_*`, `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables
 (`tests/conftest.py`). A test that needs a real service is marked `slow` or `eval`. Warnings

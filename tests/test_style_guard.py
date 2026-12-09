@@ -46,6 +46,10 @@ SDK_OWNERS = {
     # Ollama has no SDK here: the adapter speaks its HTTP API with the standard library (WEE-8).
     # The air-gap probe makes its own requests to prove what the container can reach (WEE-11).
     "urllib": ["src/underwriting/adapters/ollama_llm.py", "src/underwriting/airgap_probe.py"],
+    # Bedrock is called through boto3's bedrock-runtime client (M6). botocore carries its
+    # config, exceptions and stubs, so it has the same single owner.
+    "boto3": ["src/underwriting/adapters/bedrock.py"],
+    "botocore": ["src/underwriting/adapters/bedrock.py"],
 }
 BRANCHING_NODES = (ast.If, ast.For, ast.While, ast.Try, ast.AsyncFor)
 # One assert is the ideal; several are fine when they describe one behaviour.
@@ -229,6 +233,14 @@ def test_only_the_openai_adapter_imports_the_openai_sdk() -> None:
 
 def test_only_the_ollama_adapter_and_airgap_probe_import_urllib() -> None:
     assert _importers_of("urllib") == SDK_OWNERS["urllib"]
+
+
+def test_only_the_bedrock_adapter_imports_boto3() -> None:
+    assert _importers_of("boto3") == SDK_OWNERS["boto3"]
+
+
+def test_only_the_bedrock_adapter_imports_botocore() -> None:
+    assert _importers_of("botocore") == SDK_OWNERS["botocore"]
 
 
 # ---------- the import scanner itself ----------
