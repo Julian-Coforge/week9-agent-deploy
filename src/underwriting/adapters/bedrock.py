@@ -170,8 +170,9 @@ def bedrock_settings(env: Mapping[str, str]) -> BedrockSettings:
     """The Bedrock backend's settings from the environment, defaults for blank values.
 
     ``.env.example`` leaves values blank and dotenv reads a blank value as ``""``, so blank
-    means unset. boto3 does not read ``AWS_REGION`` reliably, so the region is read here and
-    passed explicitly. An effort Bedrock does not accept fails here, before any call.
+    means unset. The region is read here and passed to boto3 explicitly, so the call does
+    not depend on which region variable boto3 reads. An effort Bedrock does not accept fails
+    here, before any call.
     """
     effort = env.get("UNDERWRITING_EFFORT") or DEFAULT_EFFORT
     if not _is_effort(effort):
@@ -258,7 +259,8 @@ class BedrockLLM:
         return LLMResponse(
             content=text,
             input_tokens=usage["inputTokens"],
-            # Includes reasoning tokens: this is the count Bedrock bills as output.
+            # Assumed to include reasoning tokens, as on the OpenAI API. Not verified on
+            # Converse until the real call runs.
             output_tokens=usage["outputTokens"],
             # Converse echoes no model id, so report the one this adapter called.
             model=self._model_id,
