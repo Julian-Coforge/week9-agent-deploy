@@ -5,6 +5,7 @@ tests assert on those values, so reformatting a file cannot break them. No Terra
 AWS credentials are needed (PLAN.md §9, §10).
 """
 
+import re
 from collections.abc import Iterator
 from functools import cache
 from ipaddress import ip_network
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, cast
 
 import hcl2
+import pytest
 from hcl2 import SerializationOptions
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -211,7 +213,45 @@ EXPECTED_ECR_MODULE_INPUTS = {"source": "./modules/ecr", "prefix": "${local.pref
 # Log group names are paths, so the one log group is the one name that starts with a slash
 # instead of the prefix (PLAN.md D13). Exact type and name: no other name gets the exception.
 LOG_GROUP = ("aws_cloudwatch_log_group", "/${var.prefix}/intake")
-EXPECTED_ECS_MODULE_INPUTS = {"source": "./modules/ecs", "prefix": "${local.prefix}"}
+ECS_MODULE = TERRAFORM / "modules/ecs"
+CONTAINER_TEMPLATES = ECS_MODULE / "container_definitions"
+EXPECTED_ECS_MODULE_INPUTS = {
+    "source": "./modules/ecs",
+    "prefix": "${local.prefix}",
+    "repository_url": "${module.ecr.repository_url}",
+    "image_digest": "${var.image_digest}",
+    "role_arns": "${module.iam.role_arns}",
+    "openai_secret_arn": "${module.iam.openai_secret_arn}",
+}
+# Which roles each task variant runs under (PLAN.md §9, D11). The Bedrock variant (M6) adds a
+# row. The OpenAI task runs under the one execution role that may read the OpenAI key.
+EXPECTED_TASK_VARIANTS = {
+    "openai": {"execution_role": "exec_openai", "task_role": "task_openai"},
+}
+# One task definition per variant, and none until an image is pushed: the image is referenced by
+# digest, and the digest exists only after the push (PLAN.md §2 row 4).
+EXPECTED_TASK_DEFINITION_FOR_EACH = (
+    "${{for variant, roles in local.task_variants : variant => roles if var.image_digest != null}}"
+)
+EXPECTED_TASK_DEFINITION_PLATFORM = (
+    ["FARGATE"],
+    "awsvpc",
+    [{"operating_system_family": "LINUX", "cpu_architecture": "ARM64"}],
+)
+# 0.25 vCPU and 0.5 GB, Fargate's smallest size: one intake call is I/O bound (PLAN.md §4).
+EXPECTED_TASK_DEFINITION_SIZE = ("256", "512")
+EXPECTED_TASK_DEFINITION_ROLES = (
+    "${var.role_arns[each.value.execution_role]}",
+    "${var.role_arns[each.value.task_role]}",
+)
+EXPECTED_CONTAINER_DEFINITIONS = (
+    '${templatefile("${path.module}/container_definitions/${each.key}.json.tftpl", '
+    "local.template_values)}"
+)
+TEMPLATE_PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
+# The image digest variable: null until the first push, and only ever a digest, never a tag.
+EXPECTED_IMAGE_DIGEST_VARIABLE = {"type": "string", "default": None}
+A_DIGEST = "sha256:" + "0123456789abcdef" * 4
 
 
 @cache
@@ -350,6 +390,41 @@ def _as_root_reference(module_value: str) -> str:
     return module_value.replace("${var.prefix}", "${local.prefix}")
 
 
+def _variable(name: str) -> dict[str, Any]:
+    [variable] = [
+        block[name] for block in _parsed(TERRAFORM / "variables.tf")["variable"] if name in block
+    ]
+    return cast(dict[str, Any], variable)
+
+
+def _image_digest_condition() -> str:
+    [rule] = _variable("image_digest")["validation"]
+    return cast(str, rule["condition"])
+
+
+def _image_digest_accepted(value: str) -> bool:
+    """Apply the validation's pattern as Terraform's regex() does: a search, not a full match."""
+    [pattern] = re.findall(r'regex\("([^"]+)"', _image_digest_condition())
+    return re.search(pattern, value) is not None
+
+
+def _container_template_names() -> list[str]:
+    return sorted(path.name.removesuffix(".json.tftpl") for path in CONTAINER_TEMPLATES.iterdir())
+
+
+def _container_template_placeholders() -> set[str]:
+    return {
+        name
+        for path in CONTAINER_TEMPLATES.iterdir()
+        for name in TEMPLATE_PLACEHOLDER.findall(path.read_text())
+    }
+
+
+def _task_definition_values(*keys: str) -> tuple[Any, ...]:
+    body = _only("ecs", "aws_ecs_task_definition")
+    return tuple(body.get(key) for key in keys)
+
+
 def _modules_declaring(kinds: set[str]) -> set[str]:
     return {resource.module for resource in _all_resources() if resource.kind in kinds}
 
@@ -365,10 +440,14 @@ def _name_prefix(path: Path) -> str:
 
 
 def _names(body: dict[str, Any]) -> list[str]:
-    """The resource's name argument and its Name tag, whichever it has."""
+    """The resource's name argument and its Name tag, whichever it has.
+
+    A task definition's name argument is `family`.
+    """
     tags = body.get("tags")
     name_tag = cast(dict[str, Any], tags).get("Name") if isinstance(tags, dict) else None
-    return [str(value) for value in (body.get("name"), name_tag) if value is not None]
+    named = (body.get("name"), body.get("family"), name_tag)
+    return [str(value) for value in named if value is not None]
 
 
 def _unprefixed_names() -> list[str]:
@@ -587,11 +666,87 @@ def test_log_group_name_matches_the_log_group_arn_the_roles_may_write_to() -> No
     name = _as_root_reference(_only("ecs", "aws_cloudwatch_log_group")["name"])
 
     assert _locals(TERRAFORM / "main.tf")["log_group_arn"].endswith(f":log-group:{name}")
-    assert _module_call("ecs") == EXPECTED_ECS_MODULE_INPUTS
 
 
 def test_log_group_keeps_logs_for_seven_days() -> None:
     assert _only("ecs", "aws_cloudwatch_log_group")["retention_in_days"] == 7
+
+
+# ---------- ecs: task definitions ----------
+def test_task_variants_table_equals_expected() -> None:
+    assert _locals(ECS_MODULE / "main.tf")["task_variants"] == EXPECTED_TASK_VARIANTS
+
+
+def test_every_task_variant_has_a_container_template_and_known_roles() -> None:
+    variants = _locals(ECS_MODULE / "main.tf")["task_variants"]
+
+    roles = {role for row in variants.values() for role in row.values()}
+
+    assert _container_template_names() == sorted(variants)
+    assert roles <= set(_locals(IAM_MODULE / "main.tf")["role_policies"])
+
+
+def test_task_definitions_are_created_only_with_an_image_digest() -> None:
+    assert _task_definition_values("for_each") == (EXPECTED_TASK_DEFINITION_FOR_EACH,)
+
+
+def test_task_definitions_run_on_fargate_arm64() -> None:
+    platform = _task_definition_values(
+        "requires_compatibilities", "network_mode", "runtime_platform"
+    )
+
+    assert platform == EXPECTED_TASK_DEFINITION_PLATFORM
+
+
+def test_task_definitions_get_a_quarter_vcpu_and_half_a_gigabyte() -> None:
+    assert _task_definition_values("cpu", "memory") == EXPECTED_TASK_DEFINITION_SIZE
+
+
+def test_task_definition_roles_come_from_the_variants_table() -> None:
+    roles = _task_definition_values("execution_role_arn", "task_role_arn")
+
+    assert roles == EXPECTED_TASK_DEFINITION_ROLES
+
+
+def test_task_definition_renders_its_variants_container_template() -> None:
+    rendered = _task_definition_values("container_definitions")
+
+    assert rendered == (EXPECTED_CONTAINER_DEFINITIONS,)
+
+
+def test_container_templates_use_exactly_the_values_the_module_passes() -> None:
+    passed = set(_locals(ECS_MODULE / "main.tf")["template_values"])
+
+    assert _container_template_placeholders() == passed
+
+
+def test_ecs_module_inputs_come_from_root_ecr_and_iam() -> None:
+    assert _module_call("ecs") == EXPECTED_ECS_MODULE_INPUTS
+
+
+def test_image_digest_variable_is_null_until_the_first_push() -> None:
+    variable = _variable("image_digest")
+
+    settings = {key: variable.get(key) for key in EXPECTED_IMAGE_DIGEST_VARIABLE}
+
+    assert settings == EXPECTED_IMAGE_DIGEST_VARIABLE
+    assert _image_digest_condition().startswith("${var.image_digest == null || ")
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        (A_DIGEST, True),
+        ("latest", False),
+        ("sha256:0123abcd", False),
+        (A_DIGEST + "0", False),
+        ("sha256:" + "0123456789ABCDEF" * 4, False),
+        (f"repository@{A_DIGEST}", False),
+    ],
+    ids=["digest", "tag", "short", "long", "uppercase", "image_reference"],
+)
+def test_image_digest_validation_accepts_only_a_sha256_digest(value: str, accepted: bool) -> None:
+    assert _image_digest_accepted(value) is accepted
 
 
 # ---------- secrets ----------

@@ -77,7 +77,11 @@ module "ecr" {
 module "ecs" {
   source = "./modules/ecs"
 
-  prefix = local.prefix
+  prefix            = local.prefix
+  repository_url    = module.ecr.repository_url
+  image_digest      = var.image_digest
+  role_arns         = module.iam.role_arns
+  openai_secret_arn = module.iam.openai_secret_arn
 }
 
 # The internet path exists only while the OpenAI demo runs (PLAN.md §2a). Turning the variable

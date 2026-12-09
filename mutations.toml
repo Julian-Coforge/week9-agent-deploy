@@ -690,7 +690,146 @@ name = "the ECS module names its resources from another prefix"
 file = "infra/terraform/main.tf"
 old = '''source = "./modules/ecs"
 
-  prefix = local.prefix'''
+  prefix            = local.prefix'''
 new = '''source = "./modules/ecs"
 
-  prefix = "underwriting"'''
+  prefix            = "underwriting"'''
+
+# ---------- ecs: task definitions (M5, infra/ecr-ecs) ----------
+[[mutation]]
+name = "the container may write to its root filesystem"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '"readonlyRootFilesystem": true'
+new = '"readonlyRootFilesystem": false'
+
+[[mutation]]
+name = "the container image is referenced by a tag that can move"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '"image": "${repository_url}@${image_digest}"'
+new = '"image": "${repository_url}:latest"'
+
+[[mutation]]
+name = "the container runs something other than the intake on the bundled test input"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '"command": ["run", "docs/test_input.json"]'
+new = '"command": ["--help"]'
+
+[[mutation]]
+name = "the OpenAI task selects another backend"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '{ "name": "UW_LLM_BACKEND", "value": "openai" }'
+new = '{ "name": "UW_LLM_BACKEND", "value": "ollama" }'
+
+[[mutation]]
+name = "the OpenAI task runs another model"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" }'
+new = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.1-sol" }'
+
+[[mutation]]
+name = "the OpenAI key is read from something other than the secret's ARN"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '"valueFrom": "${openai_secret_arn}"'
+new = '"valueFrom": "sk-not-a-real-key"'
+
+[[mutation]]
+name = "the OpenAI key is a plain environment value in the task definition"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" }'
+new = '''{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" },
+      { "name": "OPENAI_API_KEY", "value": "sk-not-a-real-key" }'''
+
+[[mutation]]
+name = "the awslogs driver may create its own log group"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '"awslogs-group": "${log_group_name}",'
+new = '''"awslogs-group": "${log_group_name}",
+        "awslogs-create-group": "true",'''
+
+[[mutation]]
+name = "the container overrides the image's non-root user"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '"essential": true,'
+new = '''"essential": true,
+    "user": "root",'''
+
+[[mutation]]
+name = "a task definition exists before an image digest is set"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'variant => roles if var.image_digest != null }'
+new = 'variant => roles }'
+
+[[mutation]]
+name = "the OpenAI task runs under the execution role that cannot read its key"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'openai = { execution_role = "exec_openai", task_role = "task_openai" }'
+new = 'openai = { execution_role = "exec_bedrock", task_role = "task_openai" }'
+
+[[mutation]]
+name = "the task role is the execution role"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'task_role_arn            = var.role_arns[each.value.task_role]'
+new = 'task_role_arn            = var.role_arns[each.value.execution_role]'
+
+[[mutation]]
+name = "the task definitions run on x86 instead of the arm64 image"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'cpu_architecture        = "ARM64"'
+new = 'cpu_architecture        = "X86_64"'
+
+[[mutation]]
+name = "the task definitions run on EC2 instead of Fargate"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'requires_compatibilities = ["FARGATE"]'
+new = 'requires_compatibilities = ["EC2"]'
+
+[[mutation]]
+name = "a task gets more than a quarter vCPU"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'cpu                      = "256"'
+new = 'cpu                      = "1024"'
+
+[[mutation]]
+name = "a task gets more than half a gigabyte"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'memory                   = "512"'
+new = 'memory                   = "2048"'
+
+[[mutation]]
+name = "every variant renders the OpenAI container template"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'container_definitions/${each.key}.json.tftpl'
+new = 'container_definitions/openai.json.tftpl'
+
+[[mutation]]
+name = "a template placeholder is not filled by the module"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'log_group_name    = aws_cloudwatch_log_group.intake.name'
+new = 'log_group         = aws_cloudwatch_log_group.intake.name'
+
+[[mutation]]
+name = "a task variant has no container template"
+file = "infra/terraform/modules/ecs/main.tf"
+old = '''    openai = { execution_role = "exec_openai", task_role = "task_openai" }
+  }'''
+new = '''    openai = { execution_role = "exec_openai", task_role = "task_openai" }
+    spare  = { execution_role = "exec_openai", task_role = "task_openai" }
+  }'''
+
+[[mutation]]
+name = "the ECS module is given a fixed image digest instead of the root variable"
+file = "infra/terraform/main.tf"
+old = 'image_digest      = var.image_digest'
+new = 'image_digest      = null'
+
+[[mutation]]
+name = "image_digest accepts a value that is not a full sha256 digest"
+file = "infra/terraform/variables.tf"
+old = '"^sha256:[0-9a-f]{64}$"'
+new = '"sha256:[0-9a-f]+"'
+
+[[mutation]]
+name = "image_digest rejects null, so nothing can be applied before the first push"
+file = "infra/terraform/variables.tf"
+old = 'condition     = var.image_digest == null || can('
+new = 'condition     = can('

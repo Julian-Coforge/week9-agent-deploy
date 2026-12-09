@@ -2,3 +2,23 @@ variable "prefix" {
   description = "Shared-account prefix that starts every resource name."
   type        = string
 }
+
+variable "repository_url" {
+  description = "Registry address of the intake repository, without a tag or digest."
+  type        = string
+}
+
+variable "image_digest" {
+  description = "Digest of the pushed intake image, or null for no task definitions."
+  type        = string
+}
+
+variable "role_arns" {
+  description = "ARN of each execution and task role, keyed as in modules/iam's local.role_policies."
+  type        = map(string)
+}
+
+variable "openai_secret_arn" {
+  description = "ARN of the secret ECS reads OPENAI_API_KEY from when an OpenAI task starts."
+  type        = string
+}

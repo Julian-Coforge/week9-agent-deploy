@@ -8,3 +8,14 @@ variable "enable_openai_variant" {
   type        = bool
   default     = false
 }
+
+variable "image_digest" {
+  description = "Digest of the pushed intake image, sha256 followed by 64 hex characters. Null until the first push; the task definitions exist only once it is set."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.image_digest == null || can(regex("^sha256:[0-9a-f]{64}$", var.image_digest))
+    error_message = "image_digest must be a digest such as sha256:<64 lowercase hex characters>, as docker push prints it, never a tag."
+  }
+}
