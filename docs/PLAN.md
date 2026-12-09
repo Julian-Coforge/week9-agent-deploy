@@ -456,7 +456,7 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `build_llm_with_model_env_unset_uses_sonnet_5_5` (renamed `..._uses_gpt_6_2_sol` in M1b)
 - `pricing_for_sonnet_5_5_returns_configured_price`: landed in M0 as `test_call_cost_usd_sonnet_matches_published_rates`
 - `test_only_the_anthropic_adapter_imports_the_anthropic_sdk` (architecture test, exact allowed set in `SDK_OWNERS`; replaced by the openai test in M1b)
-- Shape for M3 and M6: `build_llm(env, timeout_seconds, backends)` looks up `UW_LLM_BACKEND` in the `cli.BACKENDS` table. Each new adapter adds one entry, a builder taking `(model, timeout_seconds, env)`, and M6 adds a `boto3` row to `SDK_OWNERS`. M1b replaces the `anthropic` row with an `openai` row.
+- Shape for M3 and M6: `build_llm(env, timeout_seconds, backends)` looks up `UW_LLM_BACKEND` in the `cli.BACKENDS` table. Each new adapter adds one entry, a builder taking `(model, timeout_seconds, env)`. M1b replaced the `anthropic` row with an `openai` row. Done in M6: `BACKENDS` has a `bedrock` entry, and `SDK_OWNERS` has `boto3` and `botocore` rows owned by `adapters/bedrock.py`.
 
 **M2 (shared)**
 - `redact_with_national_id_field_replaces_value`
@@ -514,16 +514,16 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - (infra) `terraform validate` passes
 - OpenAI-variant run on Fargate: done on 2026-12-09, task `STOPPED` with exit code 0 (measurements in §4). The key is provisioned through Azure Foundry, so the task definition sets `OPENAI_BASE_URL` from `var.openai_base_url`
 
-**M6 (Niraj)**
+**M6 (Niraj)** Adapter code landed on `feat/bedrock-adapter`. `BedrockLLM` calls Converse with the output schema in `outputConfig` and `additionalModelRequestFields.text.format.strict` set, as the model card requires. `reasoning.effort` sits beside the documented `reasoning.summary`; that is inferred until the real test runs. botocore retries are off, so retrying is the pipeline's job (M7) and the throttling test checks for one attempt. Throttling, model-not-ready, model timeout, service unavailable and internal server errors are transient; access denied and rejected credentials are `ProviderUnavailableError`; validation, resource not found, model error and unknown errors are permanent. The profile id comes from `UW_BEDROCK_MODEL_ID`, not `UNDERWRITING_MODEL`. `build_llm_with_backend_bedrock_returns_bedrock_llm` is not a fast test: building a boto3 client resolves real credentials. The fast tests check the `bedrock` entry in `BACKENDS` and `bedrock_settings` instead.
 - `bedrock_complete_maps_request_to_converse_payload` (model id `us.openai.gpt-6.2-sol`)
 - `bedrock_complete_parses_converse_response`
-- `bedrock_complete_with_throttling_error_retries_then_raises`
-- `bedrock_complete_with_access_denied_raises_without_retry`
+- `bedrock_complete_with_throttling_error_raises_transient_error` (was `..._retries_then_raises`: botocore no longer retries)
+- `bedrock_complete_with_access_denied_raises_provider_unavailable_error`
 - `task_role_bedrock_variant_allows_only_invoke_model_on_listed_arns`
 - `bedrock_endpoint_policy_resources_equal_task_role_resources`
 - `pricing_for_bedrock_profile_id_returns_configured_price`
 - `build_llm_with_backend_bedrock_returns_bedrock_llm`
-- `test_real_bedrock_complete_returns_text` (slow)
+- `test_real_bedrock_complete_returns_text` (`slow` and `eval`, because it is a paid call; written, not yet run)
 
 **M7 (Julian)**
 - `score_with_identical_profiles_returns_full_accuracy`
