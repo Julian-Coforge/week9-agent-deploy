@@ -49,7 +49,17 @@ def _check(expect_reachable: bool, succeeds: bool) -> Check:
 
 
 def _http_error(url: str, _timeout_seconds: float) -> bytes:
-    raise urllib.error.HTTPError(url, 401, "Unauthorized", Message(), None)
+    # A real body stream: with fp=None, HTTPError opens a temp file that is never closed.
+    body = io.BytesIO(b'{"error": "unauthorized"}')
+    raise urllib.error.HTTPError(url, 401, "Unauthorized", Message(), body)
+
+
+def _closed_http_error(url: str, _timeout_seconds: float) -> bytes:
+    """An error status whose body is already closed, for code that lets the error escape."""
+    body = io.BytesIO(b"unavailable")
+    error = urllib.error.HTTPError(url, 503, "Service Unavailable", Message(), body)
+    error.close()
+    raise error
 
 
 def _connection_refused(_url: str, _timeout_seconds: float) -> bytes:
@@ -154,7 +164,7 @@ def test_reach_when_no_connection_is_made_raises_url_error() -> None:
 # ---------- fetch: Ollama must answer with a success status ----------
 def test_fetch_when_server_answers_with_error_status_raises_http_error() -> None:
     with pytest.raises(urllib.error.HTTPError):
-        fetch("http://ollama:11434/api/tags", 5.0, get=_http_error)
+        fetch("http://ollama:11434/api/tags", 5.0, get=_closed_http_error)
 
 
 # ---------- pip_install: must reach the package index, never answer from local files ----------

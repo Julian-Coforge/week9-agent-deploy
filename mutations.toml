@@ -462,9 +462,9 @@ new = 'reached'
 [[mutation]]
 name = "an HTTP error status from outside counts as reaching the internet"
 file = "src/underwriting/airgap_probe.py"
-old = '''    except urllib.error.HTTPError:
+old = '''        error.close()
         return'''
-new = '''    except urllib.error.HTTPError:
+new = '''        error.close()
         raise'''
 
 [[mutation]]

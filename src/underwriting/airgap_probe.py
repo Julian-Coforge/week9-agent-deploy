@@ -115,7 +115,9 @@ def reach(url: str, timeout_seconds: float, get: HttpGet = urllib_get) -> None:
     """
     try:
         get(url, timeout_seconds)
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as error:
+        # The error holds the response body; close it (Python 3.14 warns when it is left open).
+        error.close()
         return
 
 
