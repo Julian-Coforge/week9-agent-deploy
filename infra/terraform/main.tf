@@ -70,11 +70,13 @@ module "network" {
 module "endpoints" {
   source = "./modules/endpoints"
 
-  prefix                     = local.prefix
-  vpc_id                     = module.network.vpc_id
-  bedrock_subnet_id          = module.network.bedrock_subnet_id
-  bedrock_route_table_id     = module.network.bedrock_route_table_id
-  endpoint_security_group_id = module.network.endpoint_security_group_id
+  prefix                        = local.prefix
+  vpc_id                        = module.network.vpc_id
+  bedrock_subnet_id             = module.network.bedrock_subnet_id
+  bedrock_route_table_id        = module.network.bedrock_route_table_id
+  endpoint_security_group_id    = module.network.endpoint_security_group_id
+  bedrock_inference_profile_arn = local.bedrock_inference_profile_arn
+  bedrock_foundation_model_arn  = local.bedrock_foundation_model_arn
 }
 
 module "ecr" {

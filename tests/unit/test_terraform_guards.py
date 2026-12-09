@@ -165,13 +165,20 @@ TAKEN_CIDRS = ["10.0.0.0/16", "10.40.0.0/16", "10.43.0.0/16", "10.50.0.0/16", "1
 # ---------- endpoints (PLAN.md §2a) ----------
 ENDPOINTS_MODULE = TERRAFORM / "modules/endpoints"
 REGIONAL_SERVICE = "com.amazonaws.${data.aws_region.current.region}"
-# Image pull (ECR API and registry) and container logs. Each costs money every hour it exists,
-# so the list is exact.
-EXPECTED_INTERFACE_SERVICES = ["ecr.api", "ecr.dkr", "logs"]
+# Model calls, image pull (ECR API and registry) and container logs. Each costs money every hour
+# it exists, so the list is exact.
+EXPECTED_INTERFACE_SERVICES = ["bedrock-runtime", "ecr.api", "ecr.dkr", "logs"]
+# Service => its endpoint policy template. Only bedrock-runtime gets one: the rest keep AWS's
+# default policy, and their callers are already limited by the execution roles.
+EXPECTED_ENDPOINT_POLICY_TEMPLATES = {"bedrock-runtime": "bedrock_runtime"}
+EXPECTED_ENDPOINT_POLICY = (
+    "${each.value == null ? null : "
+    'templatefile("${path.module}/policies/${each.value}.json.tftpl", local.policy_values)}'
+)
 # One resource per module, keyed (module, label).
 EXPECTED_INTERFACE_ENDPOINT_SERVICES = {
     ("endpoints", "interface"): (
-        "${toset(local.interface_services)}",
+        "${local.interface_endpoints}",
         f"{REGIONAL_SERVICE}.${{each.key}}",
     ),
     # Only the OpenAI variant reads a secret, so its endpoint is created and billed with the NAT.
@@ -202,7 +209,9 @@ EXPECTED_ENDPOINTS_MODULE_INPUTS = {
     "bedrock_subnet_id": "${module.network.bedrock_subnet_id}",
     "bedrock_route_table_id": "${module.network.bedrock_route_table_id}",
     "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
+    **BEDROCK_MODEL_ARN_INPUTS,
 }
+ENDPOINT_POLICY_TEMPLATES = ENDPOINTS_MODULE / "policies"
 
 # ---------- nat (PLAN.md §2a, §9) ----------
 # The only resource types that give a path to or from the internet. They may live in modules/nat
@@ -399,6 +408,20 @@ def _endpoint_values(endpoint_type: str, *keys: str) -> dict[tuple[str, str], tu
         (endpoint.module, endpoint.label): tuple(endpoint.body.get(key) for key in keys)
         for endpoint in _of_kind("aws_vpc_endpoint")
         if endpoint.body.get("vpc_endpoint_type") == endpoint_type
+    }
+
+
+def _endpoint_policy_templates() -> dict[str, str]:
+    """Each interface service that carries an endpoint policy, and its template's name."""
+    endpoints = _locals(ENDPOINTS_MODULE / "main.tf")["interface_endpoints"]
+    return {service: template for service, template in endpoints.items() if template is not None}
+
+
+def _endpoint_policy_placeholders() -> set[str]:
+    return {
+        name
+        for path in ENDPOINT_POLICY_TEMPLATES.iterdir()
+        for name in TEMPLATE_PLACEHOLDER.findall(path.read_text())
     }
 
 
@@ -667,10 +690,36 @@ def test_endpoints_module_inputs_come_from_network_outputs() -> None:
     assert _module_call("endpoints") == EXPECTED_ENDPOINTS_MODULE_INPUTS
 
 
-def test_interface_endpoint_services_are_ecr_api_ecr_dkr_and_logs() -> None:
-    assert (
-        _locals(ENDPOINTS_MODULE / "main.tf")["interface_services"] == EXPECTED_INTERFACE_SERVICES
-    )
+def test_interface_endpoint_services_are_bedrock_runtime_ecr_api_ecr_dkr_and_logs() -> None:
+    services = sorted(_locals(ENDPOINTS_MODULE / "main.tf")["interface_endpoints"])
+
+    assert services == EXPECTED_INTERFACE_SERVICES
+
+
+def test_interface_endpoint_policy_only_on_bedrock_runtime() -> None:
+    assert _endpoint_policy_templates() == EXPECTED_ENDPOINT_POLICY_TEMPLATES
+
+
+def test_interface_endpoint_policy_renders_the_template_its_service_names() -> None:
+    assert _endpoint_values("Interface", "policy") == {
+        ("endpoints", "interface"): (EXPECTED_ENDPOINT_POLICY,),
+        ("nat", "secretsmanager"): (None,),
+    }
+
+
+def test_endpoint_policy_templates_use_exactly_the_values_the_module_passes() -> None:
+    passed = set(_locals(ENDPOINTS_MODULE / "main.tf")["policy_values"])
+
+    assert _endpoint_policy_placeholders() == passed
+
+
+@pytest.mark.parametrize("module", ["iam", "endpoints"], ids=str)
+def test_bedrock_model_arns_reach_module_from_the_same_root_locals(module: str) -> None:
+    call = _module_call(module)
+
+    arns = {key: call.get(key) for key in BEDROCK_MODEL_ARN_INPUTS}
+
+    assert arns == BEDROCK_MODEL_ARN_INPUTS
 
 
 def test_interface_endpoints_are_one_resource_per_listed_service() -> None:

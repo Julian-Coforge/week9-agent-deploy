@@ -1,4 +1,4 @@
-"""Guards on the IAM policy templates, read as JSON so `make mutation` can break them (PLAN.md §9).
+"""Guards on the IAM and endpoint policy templates, read as JSON so `make mutation` can break them.
 
 Terraform renders the same files with templatefile(); the `${...}` placeholders sit inside JSON
 strings, so each template is valid JSON as written and no Terraform or credentials are needed.
@@ -13,6 +13,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 POLICIES = REPO_ROOT / "infra/terraform/modules/iam/policies"
+# Endpoint policies, in the same policy language. Only bedrock-runtime has one (PLAN.md §9).
+ENDPOINT_POLICIES = REPO_ROOT / "infra/terraform/modules/endpoints/policies"
+BEDROCK_RUNTIME = "bedrock_runtime"
 DEPLOYMENT_DOC = REPO_ROOT / "docs/DEPLOYMENT.md"
 # Found by a glob, so a template added later is checked the day it lands.
 TEMPLATES = sorted(path.name.removesuffix(".json.tftpl") for path in POLICIES.glob("*.json.tftpl"))
@@ -50,14 +53,18 @@ SOURCE_ACCOUNT_CONDITION = {"StringEquals": {"aws:SourceAccount": "${account_id}
 ACTION_IN_BACKTICKS = re.compile(r"`([a-z0-9-]+:[A-Za-z0-9*]+)`")
 
 
-def _statements(policy: str) -> list[dict[str, Any]]:
-    document = json.loads((POLICIES / f"{policy}.json.tftpl").read_text())
+def _statements(policy: str, folder: Path = POLICIES) -> list[dict[str, Any]]:
+    document = json.loads((folder / f"{policy}.json.tftpl").read_text())
     return cast(list[dict[str, Any]], document["Statement"])
 
 
 def _as_list(value: str | list[str]) -> list[str]:
     """Action and Resource may be one string or a list of them."""
     return [value] if isinstance(value, str) else value
+
+
+def _resources(policy: str, folder: Path = POLICIES) -> list[str]:
+    return [resource for s in _statements(policy, folder) for resource in _as_list(s["Resource"])]
 
 
 def _actions(policy: str) -> set[str]:
@@ -137,6 +144,21 @@ def test_trust_policy_lets_only_ecs_tasks_assume_the_role() -> None:
 
 def test_trust_policy_requires_source_account() -> None:
     assert [s.get("Condition") for s in _statements(TRUST)] == [SOURCE_ACCOUNT_CONDITION]
+
+
+# ---------- bedrock-runtime endpoint policy ----------
+def test_bedrock_endpoint_policy_resources_equal_task_role_resources() -> None:
+    # A second fence: a role widened by mistake still cannot reach another model through the VPC.
+    assert _resources(BEDROCK_RUNTIME, ENDPOINT_POLICIES) == _resources("task_bedrock")
+
+
+def test_bedrock_endpoint_policy_allows_only_invoke_model() -> None:
+    # Principal "*" is the endpoint-policy form: the task role still decides who may call.
+    statements = _statements(BEDROCK_RUNTIME, ENDPOINT_POLICIES)
+
+    grants = [(s["Effect"], s["Principal"], _as_list(s["Action"])) for s in statements]
+
+    assert grants == [("Allow", "*", ["bedrock:InvokeModel"])]
 
 
 # ---------- justification ----------

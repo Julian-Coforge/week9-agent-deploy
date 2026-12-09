@@ -582,3 +582,32 @@ name = "the Bedrock roles may invoke every foundation model"
 file = "infra/terraform/main.tf"
 old = '::foundation-model/openai.gpt-6.2-sol"'
 new = '::foundation-model/*"'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint admits calls to any model"
+file = "infra/terraform/modules/endpoints/policies/bedrock_runtime.json.tftpl"
+old = '"Resource": ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]'
+new = '"Resource": ["*"]'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint admits every Bedrock action"
+file = "infra/terraform/modules/endpoints/policies/bedrock_runtime.json.tftpl"
+old = '"bedrock:InvokeModel"'
+new = '"bedrock:*"'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint keeps AWS's full-access default policy"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = '"bedrock-runtime" = "bedrock_runtime"'
+new = '"bedrock-runtime" = null'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint policy names a model other than the task role's"
+file = "infra/terraform/main.tf"
+# Anchored on the line before: the iam call passes the same argument with the same alignment.
+old = '''  endpoint_security_group_id    = module.network.endpoint_security_group_id
+  bedrock_inference_profile_arn = local.bedrock_inference_profile_arn
+  bedrock_foundation_model_arn  = local.bedrock_foundation_model_arn'''
+new = '''  endpoint_security_group_id    = module.network.endpoint_security_group_id
+  bedrock_inference_profile_arn = local.bedrock_inference_profile_arn
+  bedrock_foundation_model_arn  = "*"'''

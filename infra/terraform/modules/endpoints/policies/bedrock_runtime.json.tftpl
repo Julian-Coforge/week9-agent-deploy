@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeGpt62SolThroughItsInferenceProfile",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": ["bedrock:InvokeModel"],
+      "Resource": ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]
+    }
+  ]
+}

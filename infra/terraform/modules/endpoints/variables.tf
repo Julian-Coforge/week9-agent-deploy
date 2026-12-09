@@ -22,3 +22,13 @@ variable "endpoint_security_group_id" {
   description = "ID of the security group on every interface endpoint."
   type        = string
 }
+
+variable "bedrock_inference_profile_arn" {
+  description = "ARN of the GPT-6.2 Sol inference profile, the first resource the bedrock-runtime endpoint policy admits."
+  type        = string
+}
+
+variable "bedrock_foundation_model_arn" {
+  description = "ARN of the GPT-6.2 Sol foundation model in us-east-1, the second resource the bedrock-runtime endpoint policy admits."
+  type        = string
+}
