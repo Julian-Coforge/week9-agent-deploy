@@ -16,7 +16,7 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 **Main risks:** GPT-6.2 Sol on Bedrock can only be called through an inference profile, which widens the IAM resource list from one ARN to four (§9, D12); the AWS account is shared with other teams (D13); NAT gateways and interface endpoints cost money even when idle.
 
-**Estimated cost:** about **$2.90 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.16. The per-run cost comes from the M1b baseline run (548 input and 136 output tokens, reasoning tokens included), not from the Sonnet run in M0.
+**Estimated cost:** about **$3.30 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.60. That figure is an estimate: GPT-6.2 Sol always spends some reasoning tokens, billed as output, so the per-run cost is set from the M1b baseline run, not from the Sonnet run in M0.
 
 **First milestone:** M0. Bring the intake agent into this repo, run it locally on the chosen test input, and record the Claude baseline output (done). M1b records a new GPT-6.2 Sol baseline on the same input.
 
@@ -212,12 +212,12 @@ All prices are for us-east-1 and were checked on 2026-12-07 unless marked **unve
 | Secrets Manager, ECR storage, CloudWatch Logs | A few cents at this volume | **Unverified**, expected under $0.10 total |
 | Ollama on the Mac | $0 marginal | Hardware and electricity not costed |
 
-### Unit cost per intake run (measured in the M1b baseline)
+### Unit cost per intake run (estimate until the M1b baseline)
 
-Measured on 2026-12-09 in M1b: GPT-6.2 Sol on the frozen test input (APP-003) used **548 input and 136 output tokens**, reasoning tokens at `low` effort included, $0.0025 per run (`eval/baseline/app_003_openai.json`). The key is provisioned through Azure Foundry, so the call went to a Foundry deployment of `gpt-6.2-sol`; the cost uses the $2 / $10 rate above, and the Foundry rate has not been checked against a bill. The earlier estimate (1,220 input tokens carried over from the Sonnet 5.5 run in M0, and an assumed 700 output tokens, $0.0094) was about four times too high. The Bedrock figure below applies the same token counts at the profile rate and is an estimate until the M6 run.
+Measured on 2026-12-08 in M0: Sonnet 5.5 on the frozen test input (APP-003) used 1,220 input and 145 output tokens, $0.0039 per run (`eval/baseline/app_003_anthropic.json`). GPT-6.2 Sol has not been run yet. The estimate below keeps the 1,220 input tokens (same prompt and input) and assumes **700 output tokens**: about 145 visible plus reasoning tokens at `low` effort. GPT-6.2 Sol rejects reasoning effort `none`, so some reasoning spend is unavoidable. M1b replaces these figures with the measured baseline.
 
-- **Tokens (GPT-6.2 Sol, external API):** 548 × $2/M + 136 × $10/M = $0.00110 + $0.00136 = **$0.0025 per run** (measured)
-- **Tokens (GPT-6.2 Sol, Bedrock `us.` profile):** 548 × $2.20/M + 136 × $11/M = $0.00121 + $0.00150 = **~$0.0027 per run** (estimate)
+- **Tokens (GPT-6.2 Sol, OpenAI API):** 1,220 × $2/M + 700 × $10/M = $0.00244 + $0.00700 = **~$0.0094 per run**
+- **Tokens (GPT-6.2 Sol, Bedrock `us.` profile):** 1,220 × $2.20/M + 700 × $11/M = $0.00268 + $0.00770 = **~$0.0104 per run**
 - **Fargate (0.25 vCPU, 0.5 GB, billed at the 1-minute minimum):** 0.25 × 60 × $0.000011244 + 0.5 × 60 × $0.000001235 = $0.00017 + $0.00004 = **~$0.0002 per run**
 - **Ollama:** **$0** marginal, but slower (latency is measured in the eval).
 
@@ -244,12 +244,12 @@ This is why teardown is part of the plan (§10) and why we use one AZ. One AZ is
 
 | Item | Arithmetic | Estimate |
 |---|---|---|
-| Eval, paid backends | 3 apps × 3 repeats = 9 runs each: 9 × $0.0025 (API) + 9 × $0.0027 (Bedrock) | $0.05 |
-| Dev and debug runs, M1b baseline included | ~45 runs × $0.0025 | $0.11 |
+| Eval, paid backends | 3 apps × 3 repeats = 9 runs each: 9 × $0.0094 (API) + 9 × $0.0104 (Bedrock) | $0.18 |
+| Dev and debug runs, M1b baseline included | ~45 runs × $0.0094 | $0.42 |
 | Endpoints | ~2 days up × $1.20 | $2.40 |
 | NAT | ~3 hours × $0.05 | $0.15 |
 | Fargate, ECR, logs, secret | | < $0.20 |
-| **Total** | | **~$2.90** |
+| **Total** | | **~$3.30** |
 
 ### Measurement, controls and reporting
 - **Measurement:** every LLM call logs `model_id`, `input_tokens`, `output_tokens`, `cost_usd`, `backend`, `env` and `run_id`, using Week 8 `observability/pricing.py`. That module errors on unpriced models, so M0 added the Sonnet 5.5 entry (the M0 baseline needed it), M1b adds `gpt-6.2-sol` at $2 / $10, M3 adds the Ollama model ($0), and M6 adds the Bedrock entry, keyed by the profile id `us.openai.gpt-6.2-sol` at $2.20 / $11 (the id the adapter sends and reports). Output tokens include reasoning tokens, so the adapter reports the total output count the API bills. This keeps the "fail loudly" behaviour.
@@ -346,7 +346,7 @@ The per-milestone test-first backlogs are in §13.
   **Wildcards (D10).** Two Resource wildcards are allowed and no others: `*` for `ecr:GetAuthorizationToken`, and the `:log-stream:*` suffix on the one log group. A unit test holds the allowed set, so a third wildcard fails the build. The log-stream ARN shape is taken from the AWS ARN format and is first proven by the first Fargate run.
 
   Not using the AWS managed `AmazonECSTaskExecutionRolePolicy`, because it grants ECR pull and log writes on `*`. A trust policy with `aws:SourceAccount` condition limits each role to ECS tasks in this account. The account is shared, so this condition does not separate us from the other teams; the prefix on role names and the exact resource ARNs do. No human credentials are used by the task.
-- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-openai` has a NAT route and exists only for the openai demo. Security group: **no inbound rules**; outbound TCP 443 only, to the endpoint security group and the S3 prefix list (ECR image layers), plus `0.0.0.0/0` only on the openai variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the same four ARNs as the Bedrock task role.
+- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-openai` has a NAT route and exists only for the openai demo. Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the openai variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the same four ARNs as the Bedrock task role.
 - **Container:** pinned `python:3.12-slim` base by digest, non-root user, read-only root filesystem, no shell tools added.
 - **Dependencies:** pinned exactly in `pyproject.toml`; `pip-audit` in CI; ECR scan-on-push enabled.
 - **Sensitive data:** synthetic only. Redaction (§5) still applies, because the lab is practice for real regulated data.
@@ -468,7 +468,7 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `filter_when_redaction_raises_drops_line`
 - `redact_with_empty_message_returns_empty`
 
-**M1b (shared)** Code landed on `feat/openai-adapter`. The paid GPT-6.2 Sol baseline was recorded on 2026-12-09 (`eval/baseline/app_003_openai.json`), through the Foundry deployment. Still open: the paid smoke test.
+**M1b (shared)** Code landed on `feat/openai-adapter`. Still open: the paid GPT-6.2 Sol baseline run and the paid smoke test, which need `OPENAI_API_KEY`.
 - `openai_complete_maps_request_to_responses_payload` (model, instructions, input, `reasoning.effort=low`, `max_output_tokens`)
 - `openai_complete_parses_response_into_llm_response` (text and token counts, reasoning tokens counted as output)
 - `openai_complete_with_rate_limit_error_raises_transient_error`: landed as the `rate-limit` case of `test_openai_complete_with_retryable_sdk_error_raises_transient_error`. A 429 with code `insufficient_quota` is `ProviderUnavailableError`, not transient
@@ -492,10 +492,13 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `build_llm_with_backend_ollama_returns_ollama_llm`
 - `test_real_ollama_complete_returns_text` (slow)
 
-**M4 (Julian)**
-- `airgap_probe_external_https_fails` (scripted check run inside the container)
+**M4 (Julian)** Code landed on `feat/airgap-proof`. The probe is a CLI command, `uw probe-airgap`, built into the intake image, so the image needs no `curl`. It uses the standard library, so `SDK_OWNERS` gives `urllib` a second owner, `src/underwriting/airgap_probe.py`. A check passes when the outcome matches the expectation: any HTTP answer from outside (even a 401) counts as reaching the internet, the pip check is a `--dry-run --ignore-installed` against the index, and Ollama must answer `/api/tags` with a success status. `uw run` now prints `input_sha256` as its first line. The `airgap-*` make targets stage both images as tarballs and copy the model the Mac app already pulled into a volume, so nothing is downloaded twice. The CI image checks named in WEE-11 already ran in the `image` job (M5a), so CI is unchanged; the air-gap tests are local only, because CI has no model.
+- `airgap_probe_external_https_fails` (slow, real Docker; unit twins with fakes in `tests/unit/test_airgap_probe.py`)
 - `airgap_probe_ollama_tags_succeeds`
 - `airgap_probe_pip_install_fails`
+- `airgap_network_is_internal`
+- `airgap_intake_run_shows_the_frozen_input_sha256`
+- `main_prints_input_sha256_of_the_input_file`
 
 **M5 (Niraj)**
 - `image_build_excludes_env_file` (CI check)
