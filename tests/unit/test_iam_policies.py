@@ -5,12 +5,15 @@ strings, so each template is valid JSON as written and no Terraform or credentia
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-POLICIES = Path(__file__).resolve().parents[2] / "infra/terraform/modules/iam/policies"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+POLICIES = REPO_ROOT / "infra/terraform/modules/iam/policies"
+DEPLOYMENT_DOC = REPO_ROOT / "docs/DEPLOYMENT.md"
 # Found by a glob, so a template added later is checked the day it lands.
 TEMPLATES = sorted(path.name.removesuffix(".json.tftpl") for path in POLICIES.glob("*.json.tftpl"))
 TRUST = "trust"
@@ -38,6 +41,8 @@ ALLOWED_WILDCARD_RESOURCES = {
 # The account is shared with other teams, so this keeps out other accounts, not other teams
 # (DEPLOYMENT.md §A). Terraform fills in the account id at apply time.
 SOURCE_ACCOUNT_CONDITION = {"StringEquals": {"aws:SourceAccount": "${account_id}"}}
+# An IAM action in backticks, such as `ecr:BatchGetImage`.
+ACTION_IN_BACKTICKS = re.compile(r"`([a-z0-9-]+:[A-Za-z0-9*]+)`")
 
 
 def _statements(policy: str) -> list[dict[str, Any]]:
@@ -64,6 +69,20 @@ def _wildcard_resources(policy: str) -> set[tuple[str, str]]:
         for action in _as_list(s["Action"])
         for resource in _as_list(s["Resource"])
         if "*" in resource
+    }
+
+
+def _iam_section_rows() -> list[list[str]]:
+    """Cells of each table row in DEPLOYMENT.md §A, the header and divider rows included."""
+    section = DEPLOYMENT_DOC.read_text().partition("\n## A. IAM")[2].partition("\n## ")[0]
+    rows = [line.strip() for line in section.splitlines() if line.strip().startswith("|")]
+    return [[cell.strip() for cell in row.strip("|").split("|")] for row in rows]
+
+
+def _justified_actions() -> set[str]:
+    """Every action named in the Permission column (the second) of the §A table."""
+    return {
+        action for cells in _iam_section_rows() for action in ACTION_IN_BACKTICKS.findall(cells[1])
     }
 
 
@@ -107,3 +126,10 @@ def test_trust_policy_lets_only_ecs_tasks_assume_the_role() -> None:
 
 def test_trust_policy_requires_source_account() -> None:
     assert [s.get("Condition") for s in _statements(TRUST)] == [SOURCE_ACCOUNT_CONDITION]
+
+
+# ---------- justification ----------
+def test_every_policy_action_has_a_justification_row() -> None:
+    granted = {action for policy in TEMPLATES for action in _actions(policy)}
+
+    assert sorted(granted - _justified_actions()) == []

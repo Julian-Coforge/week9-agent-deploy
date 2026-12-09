@@ -306,3 +306,9 @@ name = "a policy grants a wildcard action"
 file = "infra/terraform/modules/iam/policies/execution_secret.json.tftpl"
 old = '"secretsmanager:GetSecretValue"'
 new = '"secretsmanager:*"'
+
+[[mutation]]
+name = "a granted action has no justification row"
+file = "docs/DEPLOYMENT.md"
+old = '| `ecr:BatchGetImage` |'
+new = '| `ecr:BatchGetImages` |'
