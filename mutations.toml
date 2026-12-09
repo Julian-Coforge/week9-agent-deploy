@@ -272,3 +272,19 @@ name = "an execution role may call every ECR action"
 file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
 old = '"ecr:BatchGetImage"'
 new = '"ecr:*"'
+
+[[mutation]]
+name = "a role trusts any account's ECS tasks"
+file = "infra/terraform/modules/iam/policies/trust.json.tftpl"
+# The comma goes too, so the mutant is valid JSON and only the guard can catch it.
+old = '''["sts:AssumeRole"],
+      "Condition": {
+        "StringEquals": { "aws:SourceAccount": "${account_id}" }
+      }'''
+new = '["sts:AssumeRole"]'
+
+[[mutation]]
+name = "a role can be assumed by a service other than ECS tasks"
+file = "infra/terraform/modules/iam/policies/trust.json.tftpl"
+old = '"ecs-tasks.amazonaws.com"'
+new = '"ec2.amazonaws.com"'

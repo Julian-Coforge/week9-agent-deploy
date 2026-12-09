@@ -24,6 +24,9 @@ EXPECTED_ACTIONS = {
     },
     "execution_secret": {"secretsmanager:GetSecretValue"},
 }
+# The account is shared with other teams, so this keeps out other accounts, not other teams
+# (DEPLOYMENT.md §A). Terraform fills in the account id at apply time.
+SOURCE_ACCOUNT_CONDITION = {"StringEquals": {"aws:SourceAccount": "${account_id}"}}
 
 
 def _statements(policy: str) -> list[dict[str, Any]]:
@@ -46,3 +49,14 @@ def _actions(policy: str) -> set[str]:
 @pytest.mark.parametrize("policy", EXPECTED_ACTIONS, ids=str)
 def test_execution_policy_actions_equal_expected_set(policy: str) -> None:
     assert _actions(policy) == EXPECTED_ACTIONS[policy]
+
+
+# ---------- trust ----------
+def test_trust_policy_lets_only_ecs_tasks_assume_the_role() -> None:
+    grants = [(s["Principal"], _as_list(s["Action"])) for s in _statements("trust")]
+
+    assert grants == [({"Service": "ecs-tasks.amazonaws.com"}, ["sts:AssumeRole"])]
+
+
+def test_trust_policy_requires_source_account() -> None:
+    assert [s.get("Condition") for s in _statements("trust")] == [SOURCE_ACCOUNT_CONDITION]
