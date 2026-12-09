@@ -55,7 +55,7 @@ EXPECTED_IAM_MODULE_INPUTS = {
     "repository_arn": "${local.repository_arn}",
     "log_group_arn": "${local.log_group_arn}",
 }
-# The value of a secret would be stored in Terraform state; the owner puts it from his shell.
+# The value of a secret would be stored in Terraform state; the owner puts it from their shell.
 SECRET_VALUE_RESOURCE = "aws_secretsmanager_secret_version"
 OPTIONS = SerializationOptions(with_comments=False, explicit_blocks=False, strip_string_quotes=True)
 

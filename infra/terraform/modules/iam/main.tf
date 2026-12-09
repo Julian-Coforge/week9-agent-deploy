@@ -38,12 +38,12 @@ resource "aws_iam_role_policy" "this" {
   policy = templatefile("${path.module}/policies/${each.value.policy}.json.tftpl", local.template_values)
 }
 
-# An empty container for OPENAI_API_KEY. The owner puts the value from his own shell, so it
+# An empty container for OPENAI_API_KEY. The owner puts the value from their own shell, so it
 # never enters Terraform state. It lives here because exec_openai's policy needs its ARN, and the
 # ARN ends in a random suffix that only creating the secret reveals.
 resource "aws_secretsmanager_secret" "openai" {
   name = "${var.prefix}-openai-api-key"
-  # Delete at once on destroy. The default 7-day recovery window keeps the name taken, so the
+  # Delete at once on destroy. The default 30-day recovery window keeps the name taken, so the
   # next apply after a destroy would fail to create the secret again.
   recovery_window_in_days = 0
 }
