@@ -17,3 +17,13 @@ variable "log_group_arn" {
   description = "ARN of the one log group the execution roles may write streams to, without the :* suffix."
   type        = string
 }
+
+variable "bedrock_inference_profile_arn" {
+  description = "ARN of the GPT-6.2 Sol inference profile the Bedrock task role may invoke."
+  type        = string
+}
+
+variable "bedrock_foundation_model_arn" {
+  description = "ARN of the GPT-6.2 Sol foundation model in us-east-1, the one Region the profile routes to from us-east-1."
+  type        = string
+}

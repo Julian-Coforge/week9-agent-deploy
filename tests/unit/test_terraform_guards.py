@@ -32,14 +32,13 @@ EXPECTED_DEFAULT_TAGS = {
     "owner": "${var.owner}",
     "env": "lab",
 }
-# Which policy templates each role gets (PLAN.md §9, D11). task_bedrock gains its template with
-# the Bedrock variant (M6). exec_bedrock never gets execution_secret: a Bedrock task cannot read
-# the OpenAI key.
+# Which policy templates each role gets (PLAN.md §9, D11). exec_bedrock never gets
+# execution_secret: a Bedrock task cannot read the OpenAI key. Only task_bedrock calls an AWS API.
 EXPECTED_ROLE_POLICIES = {
     "exec_openai": ["execution_base", "execution_secret"],
     "exec_bedrock": ["execution_base"],
     "task_openai": [],
-    "task_bedrock": [],
+    "task_bedrock": ["task_bedrock"],
 }
 # Roles and their inline policies, plus the empty secret whose ARN exec_openai's policy names.
 # No managed policy attachments and no aws_iam_policy.
@@ -53,12 +52,31 @@ EXPECTED_POLICY_VALUES = {
         "arn:aws:logs:${local.region}:${local.account_id}:log-group:/${local.prefix}/intake"
     ),
 }
+# GPT-6.2 Sol on Bedrock is callable only through the us. inference profile (PLAN.md D12). IAM
+# checks the profile and the model in each Region it routes to, which from us-east-1 is us-east-1
+# only (PLAN.md §9), so two ARNs. Built once in the root, from names and the account id.
+EXPECTED_BEDROCK_LOCALS = {
+    "bedrock_inference_profile_id": "us.openai.gpt-6.2-sol",
+    "bedrock_inference_profile_arn": (
+        "arn:aws:bedrock:${local.region}:${local.account_id}:inference-profile/"
+        "${local.bedrock_inference_profile_id}"
+    ),
+    "bedrock_foundation_model_arn": (
+        "arn:aws:bedrock:${local.region}::foundation-model/openai.gpt-6.2-sol"
+    ),
+}
+# The task role and the bedrock-runtime endpoint policy both name these, from the same locals.
+BEDROCK_MODEL_ARN_INPUTS = {
+    "bedrock_inference_profile_arn": "${local.bedrock_inference_profile_arn}",
+    "bedrock_foundation_model_arn": "${local.bedrock_foundation_model_arn}",
+}
 EXPECTED_IAM_MODULE_INPUTS = {
     "source": "./modules/iam",
     "prefix": "${local.prefix}",
     "account_id": "${local.account_id}",
     "repository_arn": "${local.repository_arn}",
     "log_group_arn": "${local.log_group_arn}",
+    **BEDROCK_MODEL_ARN_INPUTS,
 }
 # The value of a secret would be stored in Terraform state; the owner puts it from their shell.
 SECRET_VALUE_RESOURCE = "aws_secretsmanager_secret_version"
@@ -583,6 +601,14 @@ def test_policy_values_name_one_repository_and_one_log_group() -> None:
     policy_values = {key: root_locals.get(key) for key in EXPECTED_POLICY_VALUES}
 
     assert policy_values == EXPECTED_POLICY_VALUES
+
+
+def test_bedrock_locals_name_one_inference_profile_and_its_us_east_1_model() -> None:
+    root_locals = _locals(TERRAFORM / "main.tf")
+
+    bedrock_locals = {key: root_locals.get(key) for key in EXPECTED_BEDROCK_LOCALS}
+
+    assert bedrock_locals == EXPECTED_BEDROCK_LOCALS
 
 
 # ---------- network: security groups ----------

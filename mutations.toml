@@ -418,8 +418,13 @@ new = '"cohort2-teamjulian-underwriting-openai-api-key"'
 [[mutation]]
 name = "the IAM module names its resources from another prefix"
 file = "infra/terraform/main.tf"
-old = 'prefix         = local.prefix'
-new = 'prefix         = "underwriting"'
+# Anchored on the source line: the endpoints call aligns its prefix line the same way.
+old = '''source = "./modules/iam"
+
+  prefix                        = local.prefix'''
+new = '''source = "./modules/iam"
+
+  prefix                        = "underwriting"'''
 
 [[mutation]]
 name = "the execution roles may write to every log group"
@@ -571,3 +576,9 @@ name = "the Bedrock task role may invoke any model"
 file = "infra/terraform/modules/iam/policies/task_bedrock.json.tftpl"
 old = '"Resource": ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]'
 new = '"Resource": ["*"]'
+
+[[mutation]]
+name = "the Bedrock roles may invoke every foundation model"
+file = "infra/terraform/main.tf"
+old = '::foundation-model/openai.gpt-6.2-sol"'
+new = '::foundation-model/*"'
