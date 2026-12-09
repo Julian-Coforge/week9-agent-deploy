@@ -50,7 +50,9 @@ mutation: ## Break each guarded rule in mutations.toml and check the fast tests 
 
 tf-check: ## terraform fmt and validate (needs terraform installed)
 	terraform -chdir=infra/terraform fmt -check -recursive
-	terraform -chdir=infra/terraform init -backend=false -input=false
+	# -upgrade: on Terraform 1.17.3 a second plain init with a local module already installed
+	# never returns (docs/INCIDENTS.md, 2026-12-09). Versions are pinned exactly, so nothing upgrades.
+	terraform -chdir=infra/terraform init -backend=false -input=false -upgrade
 	terraform -chdir=infra/terraform validate
 
 image: ## Build the intake image
