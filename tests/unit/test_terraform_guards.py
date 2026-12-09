@@ -222,6 +222,7 @@ EXPECTED_ECS_MODULE_INPUTS = {
     "image_digest": "${var.image_digest}",
     "role_arns": "${module.iam.role_arns}",
     "openai_secret_arn": "${module.iam.openai_secret_arn}",
+    "openai_base_url": "${var.openai_base_url}",
 }
 # Which roles each task variant runs under (PLAN.md §9, D11). The Bedrock variant (M6) adds a
 # row. The OpenAI task runs under the one execution role that may read the OpenAI key.
@@ -252,6 +253,9 @@ TEMPLATE_PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
 # The image digest variable: null until the first push, and only ever a digest, never a tag.
 EXPECTED_IMAGE_DIGEST_VARIABLE = {"type": "string", "default": None}
 A_DIGEST = "sha256:" + "0123456789abcdef" * 4
+# Where the OpenAI task sends its requests. The key is provisioned through Azure Foundry, and
+# the address names the owner's resource, so it has no default and is never written in the repo.
+EXPECTED_OPENAI_BASE_URL_VARIABLE = {"type": "string", "default": None}
 
 # ---------- root outputs (PLAN.md §1) ----------
 # scripts/aws_run_task.sh reads run_task and nothing else, so the command it builds comes from
@@ -428,15 +432,23 @@ def _variable(name: str) -> dict[str, Any]:
     return cast(dict[str, Any], variable)
 
 
-def _image_digest_condition() -> str:
-    [rule] = _variable("image_digest")["validation"]
+def _validation_condition(variable: str) -> str:
+    [rule] = _variable(variable)["validation"]
     return cast(str, rule["condition"])
 
 
-def _image_digest_accepted(value: str) -> bool:
+def _image_digest_condition() -> str:
+    return _validation_condition("image_digest")
+
+
+def _accepted(variable: str, value: str) -> bool:
     """Apply the validation's pattern as Terraform's regex() does: a search, not a full match."""
-    [pattern] = re.findall(r'regex\("([^"]+)"', _image_digest_condition())
+    [pattern] = re.findall(r'regex\("([^"]+)"', _validation_condition(variable))
     return re.search(pattern, value) is not None
+
+
+def _image_digest_accepted(value: str) -> bool:
+    return _accepted("image_digest", value)
 
 
 def _container_template_names() -> list[str]:
@@ -785,6 +797,30 @@ def test_image_digest_variable_is_null_until_the_first_push() -> None:
 )
 def test_image_digest_validation_accepts_only_a_sha256_digest(value: str, accepted: bool) -> None:
     assert _image_digest_accepted(value) is accepted
+
+
+def test_openai_base_url_variable_has_no_default() -> None:
+    variable = _variable("openai_base_url")
+
+    settings = {key: variable.get(key) for key in EXPECTED_OPENAI_BASE_URL_VARIABLE}
+
+    assert settings == EXPECTED_OPENAI_BASE_URL_VARIABLE
+
+
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        ("https://example.openai.azure.com/openai/v1/", True),
+        ("http://example.openai.azure.com/openai/v1/", False),
+        ("example.openai.azure.com/openai/v1/", False),
+        ("", False),
+    ],
+    ids=["https", "http", "no_scheme", "empty"],
+)
+def test_openai_base_url_validation_accepts_only_an_https_address(
+    value: str, accepted: bool
+) -> None:
+    assert _accepted("openai_base_url", value) is accepted
 
 
 # ---------- root outputs ----------

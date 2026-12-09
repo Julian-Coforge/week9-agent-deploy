@@ -95,7 +95,9 @@ must already exist ([infra/terraform/README.md](infra/terraform/README.md#applyi
    unset OPENAI_KEY_VALUE
    ```
 
-5. Create the task definition and the OpenAI variant's NAT path, with Admin.
+5. Create the task definition and the OpenAI variant's NAT path, with Admin. The task calls
+   the address in `openai_base_url` (`infra/terraform/terraform.tfvars`): the Foundry resource's
+   endpoint, ending `/openai/v1/`.
 
    ```bash
    AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply \

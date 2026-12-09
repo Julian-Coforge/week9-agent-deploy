@@ -19,3 +19,13 @@ variable "image_digest" {
     error_message = "image_digest must be a digest such as sha256:<64 lowercase hex characters>, as docker push prints it, never a tag."
   }
 }
+
+variable "openai_base_url" {
+  description = "Address the OpenAI task sends its requests to. The key is provisioned through Azure Foundry, so this is the resource's OpenAI-compatible endpoint, https://<resource>.openai.azure.com/openai/v1/. It names the owner's resource, so it is set in terraform.tfvars and has no default."
+  type        = string
+
+  validation {
+    condition     = can(regex("^https://", var.openai_base_url))
+    error_message = "openai_base_url must start with https://, so the key is never sent in clear."
+  }
+}

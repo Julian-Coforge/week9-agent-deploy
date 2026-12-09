@@ -23,10 +23,13 @@ EXPECTED_OPENAI_KEYS = {
     "secrets",
     "logConfiguration",
 }
-# cli.build_llm reads these two (WEE-6, PLAN.md D15). The key is not among them: it is a secret.
+# cli.build_llm reads the first two (WEE-6, PLAN.md D15). The OpenAI SDK reads the third: the key
+# is provisioned through Azure Foundry, so without it the task would send a Foundry key to
+# api.openai.com. The key is not among them: it is a secret.
 EXPECTED_OPENAI_ENVIRONMENT = [
     {"name": "UW_LLM_BACKEND", "value": "openai"},
     {"name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol"},
+    {"name": "OPENAI_BASE_URL", "value": "${openai_base_url}"},
 ]
 # ECS reads the value from Secrets Manager at start, with the execution role. It never sits in
 # the task definition, the image or Terraform state.
@@ -72,7 +75,7 @@ def test_openai_container_runs_intake_on_the_bundled_test_input() -> None:
     assert _container("openai")["command"] == ["run", "docs/test_input.json"]
 
 
-def test_openai_container_environment_selects_openai_backend_and_gpt_6_2_sol() -> None:
+def test_openai_container_environment_selects_backend_model_and_base_url() -> None:
     assert _container("openai")["environment"] == EXPECTED_OPENAI_ENVIRONMENT
 
 

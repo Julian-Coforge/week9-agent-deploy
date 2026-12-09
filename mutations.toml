@@ -727,6 +727,24 @@ old = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.2-sol" }'
 new = '{ "name": "UNDERWRITING_MODEL", "value": "gpt-6.1-sol" }'
 
 [[mutation]]
+name = "the OpenAI task sends the Foundry key to an address the owner did not configure"
+file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
+old = '{ "name": "OPENAI_BASE_URL", "value": "${openai_base_url}" }'
+new = '{ "name": "OPENAI_BASE_URL", "value": "https://api.openai.com/v1" }'
+
+[[mutation]]
+name = "the root passes the ECS module a base URL other than the owner's variable"
+file = "infra/terraform/main.tf"
+old = 'openai_base_url   = var.openai_base_url'
+new = 'openai_base_url   = "https://api.openai.com/v1"'
+
+[[mutation]]
+name = "openai_base_url accepts an address that is not https"
+file = "infra/terraform/variables.tf"
+old = 'can(regex("^https://", var.openai_base_url))'
+new = 'can(regex("^https?://", var.openai_base_url))'
+
+[[mutation]]
 name = "the OpenAI key is read from something other than the secret's ARN"
 file = "infra/terraform/modules/ecs/container_definitions/openai.json.tftpl"
 old = '"valueFrom": "${openai_secret_arn}"'

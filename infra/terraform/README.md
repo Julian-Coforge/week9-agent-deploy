@@ -45,7 +45,7 @@ The root writes the VPC range, the one AZ (`us-east-1a`) and a table of subnet r
 - The log group keeps logs for 7 days, and its name matches the execution roles' log ARN.
 - `modules/ecs/main.tf` holds one map, `local.task_variants`, that says which roles each task variant runs under. Each variant has one container template, and the templates use exactly the values the module passes.
 - Task definitions exist only when `image_digest` is set. Its validation accepts `sha256:` and 64 lowercase hex characters, or null. They are Fargate, `awsvpc`, ARM64, 256 CPU units and 512 MiB.
-- The OpenAI container runs `uw run docs/test_input.json` with a read-only root filesystem and the image by digest. Its environment is `UW_LLM_BACKEND=openai` and `UNDERWRITING_MODEL=gpt-6.2-sol`, and `OPENAI_API_KEY` comes only from the secret's ARN. Logs go to the intake group through `awslogs`, with no `awslogs-create-group`.
+- The OpenAI container runs `uw run docs/test_input.json` with a read-only root filesystem and the image by digest. Its environment is `UW_LLM_BACKEND=openai`, `UNDERWRITING_MODEL=gpt-6.2-sol` and `OPENAI_BASE_URL` from `var.openai_base_url`, and `OPENAI_API_KEY` comes only from the secret's ARN. The key is provisioned through Azure Foundry, so the base URL is the Foundry resource's OpenAI-compatible endpoint; it has no default and must start with `https://`. Logs go to the intake group through `awslogs`, with no `awslogs-create-group`.
 - `run_task.variants` has one entry per task variant. The OpenAI entry is null until its task definition and `module.nat` both exist, and holds the task definition ARN with its revision.
 
 The guards are in `tests/unit/test_iam_policies.py`, `tests/unit/test_container_definitions.py` and `tests/unit/test_terraform_guards.py`. The last file parses the `.tf` files with `python-hcl2`, a dev dependency. `make mutation` breaks each rule one way and checks a fast test fails.
@@ -55,7 +55,7 @@ The guards are in `tests/unit/test_iam_policies.py`, `tests/unit/test_container_
 Only the owner applies, with the Admin profile, on an explicit go-ahead. IAM and the secret go first, before any compute exists:
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars   # set owner
+cp terraform.tfvars.example terraform.tfvars   # set owner and openai_base_url
 AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply -target=module.iam
 ```
 
