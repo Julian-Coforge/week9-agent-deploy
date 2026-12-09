@@ -331,3 +331,68 @@ name = "resource names use a prefix other than the shared-account one"
 file = "infra/terraform/main.tf"
 old = 'prefix = "cohort2-teamjulian-underwriting"'
 new = 'prefix = "cohort2-underwriting"'
+
+[[mutation]]
+name = "the OpenAI task role gets a policy"
+file = "infra/terraform/modules/iam/main.tf"
+old = 'task_openai  = []'
+new = 'task_openai  = ["execution_secret"]'
+
+[[mutation]]
+name = "the Bedrock execution role can read the OpenAI secret"
+file = "infra/terraform/modules/iam/main.tf"
+old = 'exec_bedrock = ["execution_base"]'
+new = 'exec_bedrock = ["execution_base", "execution_secret"]'
+
+[[mutation]]
+name = "the IAM module attaches a managed policy"
+file = "infra/terraform/modules/iam/main.tf"
+old = 'resource "aws_iam_role_policy" "this"'
+new = 'resource "aws_iam_role_policy_attachment" "this"'
+
+[[mutation]]
+name = "a role name skips the shared-account prefix"
+file = "infra/terraform/modules/iam/main.tf"
+old = '"${var.prefix}-${replace(each.key, "_", "-")}"'
+new = '"underwriting-${replace(each.key, "_", "-")}"'
+
+[[mutation]]
+name = "a resource name writes the prefix out instead of deriving it"
+file = "infra/terraform/modules/iam/main.tf"
+old = '"${var.prefix}-openai-api-key"'
+new = '"cohort2-teamjulian-underwriting-openai-api-key"'
+
+[[mutation]]
+name = "the IAM module names its resources from another prefix"
+file = "infra/terraform/main.tf"
+old = 'prefix         = local.prefix'
+new = 'prefix         = "underwriting"'
+
+[[mutation]]
+name = "the execution roles may write to every log group"
+file = "infra/terraform/main.tf"
+old = ':log-group:/${local.prefix}/intake"'
+new = ':log-group:*"'
+
+[[mutation]]
+name = "the execution roles may pull from every repository"
+file = "infra/terraform/main.tf"
+old = ':repository/${local.prefix}"'
+new = ':repository/*"'
+
+[[mutation]]
+name = "the account id is written in the repo instead of read at apply time"
+file = "infra/terraform/main.tf"
+old = 'account_id = data.aws_caller_identity.current.account_id'
+new = 'account_id = "written-by-hand"'
+
+[[mutation]]
+name = "Terraform stores the OpenAI key value in its state"
+file = "infra/terraform/main.tf"
+old = 'data "aws_caller_identity" "current" {}'
+new = '''data "aws_caller_identity" "current" {}
+
+resource "aws_secretsmanager_secret_version" "openai" {
+  secret_id     = module.iam.openai_secret_arn
+  secret_string = var.owner
+}'''
