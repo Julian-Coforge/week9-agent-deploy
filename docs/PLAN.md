@@ -221,6 +221,16 @@ Measured on 2026-12-09 in M1b: GPT-6.2 Sol on the frozen test input (APP-003) us
 - **Fargate (0.25 vCPU, 0.5 GB, billed at the 1-minute minimum):** 0.25 × 60 × $0.000011244 + 0.5 × 60 × $0.000001235 = $0.00017 + $0.00004 = **~$0.0002 per run**
 - **Ollama:** **$0** marginal, but slower (latency is measured in the eval).
 
+**Measured on Fargate in M5 (2026-12-09, 19:18 UTC).** One task of the OpenAI variant on the frozen test input, image `sha256:a6531d2a…9eaa7`, task definition `cohort2-teamjulian-underwriting-openai:1`, ARM64, 0.25 vCPU and 0.5 GB:
+
+- **Result:** `lastStatus: STOPPED`, `exitCode: 0`, `stopCode: EssentialContainerExited`. The container ran for 7 seconds; from the start of the image pull to the task stopping was 42 seconds, under the 1-minute billing minimum.
+- **Tokens:** 548 input and 136 output, **$0.002456**, the same counts as the local baseline. The CloudWatch cost line reads `model gpt-6.2-sol  tokens in 548 out 136 total 684  cost $0.002456`.
+- **Fargate:** 0.25 × 60 × $0.0000089944 + 0.5 × 60 × $0.0000009889 = **$0.0002** at the ARM rates.
+- **Roles:** the task definition names `cohort2-teamjulian-underwriting-task-openai` and `cohort2-teamjulian-underwriting-exec-openai`. `describe-tasks` does not return role ARNs unless they are overridden at `run-task`, so they are read with `describe-task-definition` on the revision the task ran.
+- **PII:** the log group held 19 events, all from this task. The Logs Insights query `filter @message like /[0-9]{3}-[0-9]{2}-[0-9]{4}/` returned 0 rows, and a counted form of the same pattern reported 19 events and 0 matches. Name, date of birth, national ID and postcode print as `[REDACTED]`.
+- **First proofs:** the `:log-stream:*` resource (D10), the S3 prefix-list egress for image layers, secret injection by ARN, and the read-only root filesystem all worked on the first run.
+- **Gaps against the rules:** the cost line has no `backend` or `run_id`, and the run prints no `input_sha256`, although `CLAUDE.md` and the lineage line above require them. The SDK's request line also logs the Foundry endpoint's host name. Neither is fixed here.
+
 ### Fixed costs while infrastructure is up (estimate)
 
 | Resource | Count | Per hour | Per day | If forgotten for a month (730 h) |
@@ -499,6 +509,7 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - `all_resources_have_cohort_team_project_tags`
 - `all_resource_names_start_with_prefix`
 - (infra) `terraform validate` passes
+- OpenAI-variant run on Fargate: done on 2026-12-09, task `STOPPED` with exit code 0 (measurements in §4). The key is provisioned through Azure Foundry, so the task definition sets `OPENAI_BASE_URL` from `var.openai_base_url`
 
 **M6 (Niraj)**
 - `bedrock_complete_maps_request_to_converse_payload` (model id `us.openai.gpt-6.2-sol`)
