@@ -10,8 +10,9 @@ from tests.unit.data.test_frozen_inputs import TEST_INPUT_SHA256
 from underwriting.observability.pricing import call_cost_usd
 
 BASELINE_DIR = Path(__file__).resolve().parents[3] / "eval/baseline"
-# Sonnet 5.5 (M0) and llama3.2:3b on Ollama, run natively on the Mac (M3, WEE-8).
-BASELINE_FILES = ["app_003_anthropic.json", "app_003_ollama.json"]
+# Sonnet 5.5 (M0), llama3.2:3b on Ollama, run natively on the Mac (M3, WEE-8), and
+# GPT-6.2 Sol through the Foundry deployment (M1b), the run the other backends are compared with.
+BASELINE_FILES = ["app_003_anthropic.json", "app_003_ollama.json", "app_003_openai.json"]
 
 
 def _baseline(name: str) -> dict[str, Any]:
