@@ -96,6 +96,9 @@ PEER_ARGUMENTS = ("cidr_ipv4", "cidr_ipv6", "prefix_list_id", "referenced_securi
 # Security groups as each module refers to them.
 BEDROCK_TASK_SG = ("network", "${aws_security_group.bedrock_task.id}")
 ENDPOINT_SG = ("network", "${aws_security_group.endpoint.id}")
+OPENAI_TASK_SG = ("nat", "${aws_security_group.openai_task.id}")
+# The same endpoint security group, as modules/nat receives it from the root.
+NAT_ENDPOINT_SG = ("nat", "${var.endpoint_security_group_id}")
 HTTPS = ("tcp", 443, 443)
 FROM_BEDROCK_TASK: Peer = (
     ("referenced_security_group_id", "${aws_security_group.bedrock_task.id}"),
@@ -103,17 +106,24 @@ FROM_BEDROCK_TASK: Peer = (
 TO_ENDPOINTS: Peer = (("referenced_security_group_id", "${aws_security_group.endpoint.id}"),)
 # ECR image layers are served from S3, outside the VPC CIDR, through the S3 gateway endpoint.
 TO_S3: Peer = (("prefix_list_id", "${data.aws_ec2_managed_prefix_list.s3.id}"),)
+FROM_OPENAI_TASK: Peer = (("referenced_security_group_id", "${aws_security_group.openai_task.id}"),)
+TO_INTERNET: Peer = (("cidr_ipv4", "0.0.0.0/0"),)
 # Only the endpoint security group admits anything. Nothing can open a connection to a task.
-SECURITY_GROUPS_WITH_INGRESS = {ENDPOINT_SG}
+SECURITY_GROUPS_WITH_INGRESS = {ENDPOINT_SG, NAT_ENDPOINT_SG}
 # Only tasks open connections. The endpoint security group has no egress rule at all.
-SECURITY_GROUPS_WITH_EGRESS = {BEDROCK_TASK_SG}
+SECURITY_GROUPS_WITH_EGRESS = {BEDROCK_TASK_SG, OPENAI_TASK_SG}
 # Rules and routes written inline inside these resources would hide from the queries above, so
 # they must be standalone aws_vpc_security_group_*_rule and aws_route resources.
 INLINE_RULE_ARGUMENTS = {"aws_security_group": {"ingress", "egress"}, "aws_route_table": {"route"}}
 # The older standalone rule type mixes ingress and egress in one resource; the new types do not.
 LEGACY_RULE_TYPE = "aws_security_group_rule"
 EXPECTED_INGRESS_RULES = [
+    SecurityGroupRule("nat", "${var.endpoint_security_group_id}", *HTTPS, FROM_OPENAI_TASK),
     SecurityGroupRule("network", "${aws_security_group.endpoint.id}", *HTTPS, FROM_BEDROCK_TASK),
+]
+# The OpenAI variant calls api.openai.com, whose addresses are not fixed, so 443 to anywhere.
+EXPECTED_OPENAI_TASK_EGRESS = [
+    SecurityGroupRule("nat", "${aws_security_group.openai_task.id}", *HTTPS, TO_INTERNET),
 ]
 EXPECTED_NETWORK_MODULE_INPUTS = {
     "source": "./modules/network",
@@ -144,12 +154,21 @@ EXPECTED_INTERFACE_ENDPOINT_SERVICES = {
         "${toset(local.interface_services)}",
         f"{REGIONAL_SERVICE}.${{each.key}}",
     ),
+    # Only the OpenAI variant reads a secret, so its endpoint is created and billed with the NAT.
+    ("nat", "secretsmanager"): (None, f"{REGIONAL_SERVICE}.secretsmanager"),
 }
 # Private DNS makes the usual service names resolve to the endpoints, so the task needs no route.
-EXPECTED_INTERFACE_PRIVATE_DNS = {("endpoints", "interface"): (True,)}
+EXPECTED_INTERFACE_PRIVATE_DNS = {
+    ("endpoints", "interface"): (True,),
+    ("nat", "secretsmanager"): (True,),
+}
 EXPECTED_INTERFACE_PLACEMENT = {
     ("endpoints", "interface"): (
         ["${var.bedrock_subnet_id}"],
+        ["${var.endpoint_security_group_id}"],
+    ),
+    ("nat", "secretsmanager"): (
+        ["${aws_subnet.private_openai.id}"],
         ["${var.endpoint_security_group_id}"],
     ),
 }
@@ -162,6 +181,26 @@ EXPECTED_ENDPOINTS_MODULE_INPUTS = {
     "vpc_id": "${module.network.vpc_id}",
     "bedrock_subnet_id": "${module.network.bedrock_subnet_id}",
     "bedrock_route_table_id": "${module.network.bedrock_route_table_id}",
+    "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
+}
+
+# ---------- nat (PLAN.md §2a, §9) ----------
+# The only resource types that give a path to or from the internet. They may live in modules/nat
+# only, which the root creates only while enable_openai_variant is true.
+INTERNET_FACING_TYPES = {"aws_internet_gateway", "aws_nat_gateway", "aws_eip", "aws_route"}
+EXPECTED_NAT_SWITCH = {
+    "count": "${var.enable_openai_variant ? 1 : 0}",
+    "variable": {"type": "bool", "default": False},
+}
+# No input names a private-bedrock resource, so nothing in modules/nat can route or open it.
+EXPECTED_NAT_MODULE_INPUTS = {
+    "source": "./modules/nat",
+    "count": EXPECTED_NAT_SWITCH["count"],
+    "prefix": "${local.prefix}",
+    "vpc_id": "${module.network.vpc_id}",
+    "availability_zone": "${local.availability_zone}",
+    "public_subnet_cidr": "${local.subnet_cidrs.public}",
+    "private_openai_subnet_cidr": "${local.subnet_cidrs.private_openai}",
     "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
 }
 
@@ -259,6 +298,40 @@ def _endpoint_values(endpoint_type: str, *keys: str) -> dict[tuple[str, str], tu
         for endpoint in _of_kind("aws_vpc_endpoint")
         if endpoint.body.get("vpc_endpoint_type") == endpoint_type
     }
+
+
+def _route_modules() -> set[str]:
+    return {route.module for route in _of_kind("aws_route")}
+
+
+def _routes_on_tables_outside_nat() -> list[str]:
+    """Each aws_route whose table is not an aws_route_table declared in modules/nat."""
+    nat_tables = {
+        f"${{aws_route_table.{table.label}.id}}"
+        for table in _of_kind("aws_route_table")
+        if table.module == "nat"
+    }
+    return [
+        f"{route.module}: aws_route.{route.label} -> {route.body['route_table_id']}"
+        for route in _of_kind("aws_route")
+        if route.body["route_table_id"] not in nat_tables
+    ]
+
+
+def _nat_switch() -> dict[str, Any]:
+    [variable] = [
+        block["enable_openai_variant"]
+        for block in _parsed(TERRAFORM / "variables.tf")["variable"]
+        if "enable_openai_variant" in block
+    ]
+    return {
+        "count": _module_call("nat").get("count"),
+        "variable": {key: variable.get(key) for key in ("type", "default")},
+    }
+
+
+def _modules_declaring(kinds: set[str]) -> set[str]:
+    return {resource.module for resource in _all_resources() if resource.kind in kinds}
 
 
 def _vpc_settings() -> dict[str, Any]:
@@ -445,6 +518,24 @@ def test_s3_gateway_endpoint_attaches_to_the_bedrock_route_table_only() -> None:
     gateways = _endpoint_values("Gateway", "service_name", "route_table_ids")
 
     assert gateways == EXPECTED_GATEWAY_ENDPOINTS
+
+
+# ---------- nat ----------
+def test_bedrock_route_table_has_no_default_route() -> None:
+    # Every route lives in modules/nat on a table declared there, and the module is given no
+    # private-bedrock resource, so nothing can add a route to the private-bedrock table.
+    assert _route_modules() == {"nat"}
+    assert _routes_on_tables_outside_nat() == []
+    assert _module_call("nat") == EXPECTED_NAT_MODULE_INPUTS
+
+
+def test_nat_resources_are_gated_by_enable_openai_variant() -> None:
+    assert _nat_switch() == EXPECTED_NAT_SWITCH
+    assert _modules_declaring(INTERNET_FACING_TYPES) == {"nat"}
+
+
+def test_openai_task_security_group_egress_is_443_to_the_internet_only() -> None:
+    assert _rules_on("egress", OPENAI_TASK_SG) == EXPECTED_OPENAI_TASK_EGRESS
 
 
 # ---------- secrets ----------

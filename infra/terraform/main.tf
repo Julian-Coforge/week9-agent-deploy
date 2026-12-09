@@ -18,6 +18,8 @@ locals {
   # Every subnet's range is numbered here, so no two modules can pick the same one.
   subnet_cidrs = {
     private_bedrock = cidrsubnet(local.vpc_cidr, 8, 0)
+    private_openai  = cidrsubnet(local.vpc_cidr, 8, 1)
+    public          = cidrsubnet(local.vpc_cidr, 8, 2)
   }
 }
 
@@ -63,5 +65,19 @@ module "endpoints" {
   vpc_id                     = module.network.vpc_id
   bedrock_subnet_id          = module.network.bedrock_subnet_id
   bedrock_route_table_id     = module.network.bedrock_route_table_id
+  endpoint_security_group_id = module.network.endpoint_security_group_id
+}
+
+# The internet path exists only while the OpenAI demo runs (PLAN.md §2a). Turning the variable
+# off and applying destroys it and leaves the Bedrock path untouched.
+module "nat" {
+  count  = var.enable_openai_variant ? 1 : 0
+  source = "./modules/nat"
+
+  prefix                     = local.prefix
+  vpc_id                     = module.network.vpc_id
+  availability_zone          = local.availability_zone
+  public_subnet_cidr         = local.subnet_cidrs.public
+  private_openai_subnet_cidr = local.subnet_cidrs.private_openai
   endpoint_security_group_id = module.network.endpoint_security_group_id
 }

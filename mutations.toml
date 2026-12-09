@@ -566,3 +566,65 @@ name = "the S3 gateway is not on the private-bedrock route table, so image layer
 file = "infra/terraform/modules/endpoints/main.tf"
 old = 'route_table_ids   = [var.bedrock_route_table_id]'
 new = 'route_table_ids   = []'
+
+# ---------- nat (M5, infra/network) ----------
+[[mutation]]
+name = "the internet path exists whatever enable_openai_variant says"
+file = "infra/terraform/main.tf"
+old = 'count  = var.enable_openai_variant ? 1 : 0'
+new = 'count  = 1'
+
+[[mutation]]
+name = "the internet path is on by default"
+file = "infra/terraform/variables.tf"
+old = 'default     = false'
+new = 'default     = true'
+
+[[mutation]]
+name = "an internet gateway is declared outside modules/nat, so it exists with the variable off"
+file = "infra/terraform/modules/network/main.tf"
+old = 'resource "aws_vpc" "this" {'
+new = '''resource "aws_internet_gateway" "leaked" {
+  vpc_id = aws_vpc.this.id
+
+  tags = { Name = "${var.prefix}-igw" }
+}
+
+resource "aws_vpc" "this" {'''
+
+[[mutation]]
+name = "the NAT default route lands on the private-bedrock route table"
+file = "infra/terraform/modules/nat/main.tf"
+old = 'route_table_id         = aws_route_table.private_openai.id'
+new = 'route_table_id         = var.bedrock_route_table_id'
+
+[[mutation]]
+name = "the NAT module is given the private-bedrock route table"
+file = "infra/terraform/main.tf"
+old = 'private_openai_subnet_cidr = local.subnet_cidrs.private_openai'
+new = '''private_openai_subnet_cidr = local.subnet_cidrs.private_openai
+  bedrock_route_table_id     = module.network.bedrock_route_table_id'''
+
+[[mutation]]
+name = "the OpenAI task may send on ports other than 443"
+file = "infra/terraform/modules/nat/main.tf"
+old = 'from_port         = 443'
+new = 'from_port         = 0'
+
+[[mutation]]
+name = "the endpoint security group admits an address range for the OpenAI task"
+file = "infra/terraform/modules/nat/main.tf"
+old = 'referenced_security_group_id = aws_security_group.openai_task.id'
+new = 'cidr_ipv4                    = "10.90.1.0/24"'
+
+[[mutation]]
+name = "the secretsmanager endpoint has private DNS off, so the secret is fetched over the NAT"
+file = "infra/terraform/modules/nat/main.tf"
+old = 'private_dns_enabled = true'
+new = 'private_dns_enabled = false'
+
+[[mutation]]
+name = "the secretsmanager endpoint falls back to the VPC's default security group"
+file = "infra/terraform/modules/nat/main.tf"
+old = 'security_group_ids  = [var.endpoint_security_group_id]'
+new = 'security_group_ids  = []'
