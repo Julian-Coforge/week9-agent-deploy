@@ -20,6 +20,8 @@ IAM_MODULE = TERRAFORM / "modules/iam"
 CI_WORKFLOW = REPO_ROOT / ".github/workflows/ci.yml"
 # The shared account's prefix (PLAN.md D13), written once in Terraform, as local.prefix.
 PREFIX = "cohort2-teamjulian-underwriting"
+# The provider gives these neither a name argument nor tags, so they cannot carry a Name.
+UNNAMEABLE_TYPES = {"aws_route", "aws_route_table_association"}
 # Provider default_tags, so every resource carries them (PLAN.md §4, D13).
 EXPECTED_DEFAULT_TAGS = {
     "Cohort": "cohort2",
@@ -212,12 +214,28 @@ def _name_prefix(path: Path) -> str:
     return "${local.prefix}" if path.parent == TERRAFORM else "${var.prefix}"
 
 
+def _names(body: dict[str, Any]) -> list[str]:
+    """The resource's name argument and its Name tag, whichever it has."""
+    tags = body.get("tags")
+    name_tag = cast(dict[str, Any], tags).get("Name") if isinstance(tags, dict) else None
+    return [str(value) for value in (body.get("name"), name_tag) if value is not None]
+
+
 def _unprefixed_names() -> list[str]:
     return [
-        f"{_relative(path)}: {resource.body['name']}"
+        f"{_relative(path)}: {name}"
         for path in _tf_files()
         for resource in _resources(path)
-        if "name" in resource.body and not str(resource.body["name"]).startswith(_name_prefix(path))
+        for name in _names(resource.body)
+        if not name.startswith(_name_prefix(path))
+    ]
+
+
+def _unnamed_resources() -> list[str]:
+    return [
+        f"{resource.module}: {resource.kind}.{resource.label}"
+        for resource in _all_resources()
+        if resource.kind not in UNNAMEABLE_TYPES and not _names(resource.body)
     ]
 
 
@@ -355,7 +373,13 @@ def test_prefix_literal_is_written_once() -> None:
 
 
 def test_all_resource_names_start_with_prefix() -> None:
+    # A Name tag counts as a name: it is what the console lists a VPC, subnet or endpoint by.
     assert _unprefixed_names() == []
+
+
+def test_every_resource_has_a_name_or_name_tag() -> None:
+    # Without one, the shared account's console lists the resource by its ID only.
+    assert _unnamed_resources() == []
 
 
 # ---------- versions ----------

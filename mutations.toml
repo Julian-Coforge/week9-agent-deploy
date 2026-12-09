@@ -488,3 +488,15 @@ name = "the VPC gives no DNS hostnames, so endpoint private DNS does not resolve
 file = "infra/terraform/modules/network/main.tf"
 old = 'enable_dns_hostnames = true'
 new = 'enable_dns_hostnames = false'
+
+[[mutation]]
+name = "a Name tag skips the shared-account prefix"
+file = "infra/terraform/modules/network/main.tf"
+old = 'tags = { Name = "${var.prefix}-vpc" }'
+new = 'tags = { Name = "vpc" }'
+
+[[mutation]]
+name = "a taggable resource carries no Name tag"
+file = "infra/terraform/modules/network/main.tf"
+old = 'tags = { Name = "${var.prefix}-bedrock-task-to-s3" }'
+new = ''
