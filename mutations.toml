@@ -262,6 +262,12 @@ old = '"gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_mill
 new = '"gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=1.00)'
 
 [[mutation]]
+name = "GPT-6.2 Sol on Bedrock is priced at its published rate"
+file = "src/underwriting/observability/pricing.py"
+old = '"us.openai.gpt-6.2-sol": ModelPrice(input_usd_per_million=2.20, output_usd_per_million=11.00)'
+new = '"us.openai.gpt-6.2-sol": ModelPrice(input_usd_per_million=2.00, output_usd_per_million=10.00)'
+
+[[mutation]]
 name = "fast tests cannot see an exported OpenAI key"
 file = "tests/conftest.py"
 old = '("OPENAI_", "ANTHROPIC_", "AWS_", "OLLAMA_")'

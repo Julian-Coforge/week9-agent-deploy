@@ -18,6 +18,12 @@ def test_pricing_for_gpt_6_2_sol_returns_configured_price() -> None:
     assert call_cost_usd("gpt-6.2-sol", 712, 214) == pytest.approx(0.003564)
 
 
+def test_pricing_for_bedrock_profile_id_returns_configured_price() -> None:
+    # The id the Bedrock adapter sends and reports (PLAN.md D12, §4).
+    # 712 x $2.20/1M + 214 x $11/1M = 0.0015664 + 0.002354
+    assert call_cost_usd("us.openai.gpt-6.2-sol", 712, 214) == pytest.approx(0.0039204)
+
+
 def test_pricing_for_ollama_model_returns_zero_cost() -> None:
     # Runs on our own hardware: no per-token charge (PLAN.md §4). The M0 baseline token counts.
     assert call_cost_usd("llama3.2:3b", 1220, 145) == 0.0
