@@ -266,3 +266,9 @@ name = "fast tests cannot see an exported OpenAI key"
 file = "tests/conftest.py"
 old = '("OPENAI_", "ANTHROPIC_", "AWS_", "OLLAMA_")'
 new = '("ANTHROPIC_", "AWS_", "OLLAMA_")'
+# ---------- IAM policies (M5, infra/iam) ----------
+[[mutation]]
+name = "an execution role may call every ECR action"
+file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
+old = '"ecr:BatchGetImage"'
+new = '"ecr:*"'
