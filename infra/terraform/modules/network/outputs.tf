@@ -17,3 +17,8 @@ output "endpoint_security_group_id" {
   description = "ID of the security group on every interface endpoint."
   value       = aws_security_group.endpoint.id
 }
+
+output "bedrock_task_security_group_id" {
+  description = "ID of the Bedrock task's security group, given at run-task."
+  value       = aws_security_group.bedrock_task.id
+}

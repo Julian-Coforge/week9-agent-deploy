@@ -611,3 +611,16 @@ old = '''  endpoint_security_group_id    = module.network.endpoint_security_grou
 new = '''  endpoint_security_group_id    = module.network.endpoint_security_group_id
   bedrock_inference_profile_arn = local.bedrock_inference_profile_arn
   bedrock_foundation_model_arn  = "*"'''
+
+[[mutation]]
+name = "the Bedrock container is given the OpenAI key"
+file = "infra/terraform/modules/ecs/container_definitions/bedrock.json.tftpl"
+old = '''"command": ["run", "docs/test_input.json"],'''
+new = '''"command": ["run", "docs/test_input.json"],
+    "secrets": [{ "name": "OPENAI_API_KEY", "valueFrom": "${openai_secret_arn}" }],'''
+
+[[mutation]]
+name = "the Bedrock task runs under the execution role that may read the OpenAI key"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'bedrock = { execution_role = "exec_bedrock"'
+new = 'bedrock = { execution_role = "exec_openai"'

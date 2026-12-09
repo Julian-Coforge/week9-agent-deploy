@@ -250,11 +250,13 @@ EXPECTED_ECS_MODULE_INPUTS = {
     "role_arns": "${module.iam.role_arns}",
     "openai_secret_arn": "${module.iam.openai_secret_arn}",
     "openai_base_url": "${var.openai_base_url}",
+    "bedrock_inference_profile_id": "${local.bedrock_inference_profile_id}",
 }
-# Which roles each task variant runs under (PLAN.md §9, D11). The Bedrock variant (M6) adds a
-# row. The OpenAI task runs under the one execution role that may read the OpenAI key.
+# Which roles each task variant runs under (PLAN.md §9, D11). The OpenAI task runs under the one
+# execution role that may read the OpenAI key; the Bedrock task under the one that may not.
 EXPECTED_TASK_VARIANTS = {
     "openai": {"execution_role": "exec_openai", "task_role": "task_openai"},
+    "bedrock": {"execution_role": "exec_bedrock", "task_role": "task_bedrock"},
 }
 # One task definition per variant, and none until an image is pushed: the image is referenced by
 # digest, and the digest exists only after the push (PLAN.md §2 row 4).
@@ -300,6 +302,21 @@ EXPECTED_RUN_TASK_OPENAI = (
     "subnet_id = module.nat[0].private_openai_subnet_id, "
     "security_group_id = module.nat[0].openai_task_security_group_id} : null}"
 )
+# The Bedrock path (module.network) always exists, so the Bedrock variant is runnable as soon as
+# its task definition exists. It runs in private-bedrock, which has no route out of the VPC.
+EXPECTED_RUN_TASK_BEDROCK = (
+    '${contains(keys(module.ecs.task_definition_arns), "bedrock") ? '
+    '{task_definition_arn = module.ecs.task_definition_arns["bedrock"], '
+    "subnet_id = module.network.bedrock_subnet_id, "
+    "security_group_id = module.network.bedrock_task_security_group_id} : null}"
+)
+EXPECTED_NETWORK_OUTPUTS = {
+    "vpc_id": "${aws_vpc.this.id}",
+    "bedrock_subnet_id": "${aws_subnet.private_bedrock.id}",
+    "bedrock_route_table_id": "${aws_route_table.private_bedrock.id}",
+    "endpoint_security_group_id": "${aws_security_group.endpoint.id}",
+    "bedrock_task_security_group_id": "${aws_security_group.bedrock_task.id}",
+}
 # The OpenAI task runs in the private-openai subnet, whose default route is the NAT gateway.
 EXPECTED_NAT_OUTPUTS = {
     "private_openai_subnet_id": "${aws_subnet.private_openai.id}",
@@ -919,9 +936,16 @@ def test_run_task_output_openai_variant_is_null_until_its_task_and_network_exist
     assert variants["openai"] == EXPECTED_RUN_TASK_OPENAI
 
 
+def test_run_task_output_bedrock_variant_is_null_until_its_task_definition_exists() -> None:
+    variants = _output_values(TERRAFORM / "outputs.tf")["run_task"]["variants"]
+
+    assert variants["bedrock"] == EXPECTED_RUN_TASK_BEDROCK
+
+
 def test_run_task_output_reads_module_outputs_that_name_the_right_resources() -> None:
     assert _output_values(ECS_MODULE / "outputs.tf") == EXPECTED_ECS_OUTPUTS
     assert _output_values(TERRAFORM / "modules/nat/outputs.tf") == EXPECTED_NAT_OUTPUTS
+    assert _output_values(TERRAFORM / "modules/network/outputs.tf") == EXPECTED_NETWORK_OUTPUTS
 
 
 def test_repository_url_output_is_the_ecr_repository() -> None:

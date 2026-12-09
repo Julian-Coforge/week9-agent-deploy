@@ -3,20 +3,22 @@ locals {
   container_name = "intake"
 
   # The only place task variants are declared: variant => the module.iam roles it runs under.
-  # Its container definition is container_definitions/<variant>.json.tftpl. The Bedrock variant
-  # (M6) adds a row, which changes this map and its expected-value test together.
+  # Its container definition is container_definitions/<variant>.json.tftpl. Only exec_openai may
+  # read the OpenAI key, and only task_bedrock may call Bedrock.
   task_variants = {
-    openai = { execution_role = "exec_openai", task_role = "task_openai" }
+    openai  = { execution_role = "exec_openai", task_role = "task_openai" }
+    bedrock = { execution_role = "exec_bedrock", task_role = "task_bedrock" }
   }
 
   template_values = {
-    container_name    = local.container_name
-    repository_url    = var.repository_url
-    image_digest      = var.image_digest
-    openai_secret_arn = var.openai_secret_arn
-    openai_base_url   = var.openai_base_url
-    log_group_name    = aws_cloudwatch_log_group.intake.name
-    region            = data.aws_region.current.region
+    container_name               = local.container_name
+    repository_url               = var.repository_url
+    image_digest                 = var.image_digest
+    openai_secret_arn            = var.openai_secret_arn
+    openai_base_url              = var.openai_base_url
+    bedrock_inference_profile_id = var.bedrock_inference_profile_id
+    log_group_name               = aws_cloudwatch_log_group.intake.name
+    region                       = data.aws_region.current.region
   }
 }
 

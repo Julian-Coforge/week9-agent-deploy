@@ -14,7 +14,8 @@ output "repository_url" {
 }
 
 # The only output scripts/aws_run_task.sh reads. Each task variant has one entry, null until both
-# its task definition (image_digest set) and its network path exist.
+# its task definition (image_digest set) and its network path exist. The Bedrock path is
+# module.network, which always exists.
 output "run_task" {
   description = "Region, cluster, container and, per task variant, what aws ecs run-task needs."
   value = {
@@ -26,6 +27,11 @@ output "run_task" {
         task_definition_arn = module.ecs.task_definition_arns["openai"]
         subnet_id           = module.nat[0].private_openai_subnet_id
         security_group_id   = module.nat[0].openai_task_security_group_id
+      } : null
+      bedrock = contains(keys(module.ecs.task_definition_arns), "bedrock") ? {
+        task_definition_arn = module.ecs.task_definition_arns["bedrock"]
+        subnet_id           = module.network.bedrock_subnet_id
+        security_group_id   = module.network.bedrock_task_security_group_id
       } : null
     }
   }
