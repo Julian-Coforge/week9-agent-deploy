@@ -41,7 +41,50 @@ Deliberately left out:
 
 ## B. Networking (Niraj)
 
-_TODO M8._
+One VPC, `10.90.0.0/16`, in one AZ of us-east-1 (PLAN.md §2a, §9, D11). The Terraform is in
+`infra/terraform/modules/network`, `modules/endpoints` and `modules/nat`, and
+`tests/unit/test_terraform_guards.py` checks each rule below. The range overlaps none of the
+VPCs already in the shared account.
+
+| Subnet | Exists | Route table | Who runs there |
+|---|---|---|---|
+| `private-bedrock` | Always | Local route and the S3 gateway only. No `aws_route` | Bedrock task. Interface endpoints `ecr.api`, `ecr.dkr`, `logs` |
+| `private-openai` | Only with `enable_openai_variant` | Default route to the NAT gateway | OpenAI task. `secretsmanager` endpoint |
+| `public` | Only with `enable_openai_variant` | Default route to the internet gateway | NAT gateway and its Elastic IP |
+
+| Security group | Inbound | Outbound |
+|---|---|---|
+| Bedrock task | None | tcp 443 to the endpoint group, tcp 443 to the S3 prefix list |
+| OpenAI task | None | tcp 443 to `0.0.0.0/0` |
+| Endpoint | tcp 443 from the Bedrock task group, and from the OpenAI task group while it exists | None |
+
+Why it is built this way:
+
+- **Private subnet.** The task runs a single job and serves nothing, so it needs no public
+  address. A private subnet keeps it unreachable from the internet whatever its security group
+  says.
+- **No inbound rules.** Nothing calls the task. It only makes calls, and security groups are
+  stateful, so replies come back without an inbound rule. Without one, nothing in the VPC or
+  outside it can open a connection to the task.
+- **Endpoints, not NAT, for AWS services.** The Bedrock task reaches ECR, CloudWatch Logs and S3
+  through VPC endpoints, so that traffic never leaves the AWS network and the Bedrock subnet needs
+  no default route. Private DNS on the interface endpoints makes the usual service names resolve
+  to them, so the app and the ECS agent need no special configuration.
+- **S3 prefix-list egress.** ECR serves image layers from S3, at addresses outside the VPC range.
+  The S3 gateway endpoint routes them, and the task's second egress rule allows tcp 443 to the
+  region's AWS-managed S3 prefix list and nowhere else. Unproven until the first Fargate run: that
+  this rule and the gateway are enough for the image pull.
+- **NAT only for the OpenAI variant.** api.openai.com is on the internet, so that variant needs a
+  NAT gateway. Everything internet-facing sits in `modules/nat`, which exists only while
+  `enable_openai_variant` is true. The module is given no private-bedrock resource, so it cannot
+  route or open the Bedrock path. The OpenAI task's image layers come from S3 over the NAT,
+  because the S3 gateway is on the private-bedrock route table only.
+- **One AZ.** A one-off lab job does not need a second AZ, and each AZ adds a copy of every
+  interface endpoint to the bill. Production would use two or more AZs for availability.
+- **Cost.** The interface endpoints cost about $1 a day while they exist, and the NAT gateway with
+  its public IP about $1.20 a day (PLAN.md §4). Both are destroyed when no run is planned.
+
+`bedrock-runtime` and its endpoint policy come with the Bedrock variant (M6).
 
 ## C. Architecture changes between AWS and on-prem
 
