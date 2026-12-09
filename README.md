@@ -4,7 +4,7 @@ Week 9 lab: deploy the intake agent from the Week 8 multi-agent underwriting pip
 
 ## Setup (same on both machines)
 
-Needs Python 3.12+ and Docker Desktop. Terraform is only needed for the AWS half.
+Needs Python 3.12+ and Docker Desktop. Terraform 1.17.3 exactly is only needed for the AWS half.
 
 ```bash
 make setup                 # .venv, pinned dev tools, git hook, .env from .env.example
@@ -89,7 +89,7 @@ fail the run. When you add a guardrail, add a mutation for it to `mutations.toml
 
 1. **quality** on Python 3.12 and 3.14: `make lint`, `make typecheck`, `make test`, `make audit` (the same targets `make check` runs)
 2. **mutation**: `make mutation`, after quality passes
-3. **terraform**: fmt and validate, once `infra/terraform` has `.tf` files
+3. **terraform**: fmt and validate with Terraform 1.17.3, the version `infra/terraform/versions.tf` requires
 4. **image**: plants a canary `.env`, builds the image, then `make image-check` on it
 
 Dependabot proposes weekly updates to the pins in `pyproject.toml`, to the actions, and to the

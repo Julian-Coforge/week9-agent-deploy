@@ -266,6 +266,136 @@ name = "fast tests cannot see an exported OpenAI key"
 file = "tests/conftest.py"
 old = '("OPENAI_", "ANTHROPIC_", "AWS_", "OLLAMA_")'
 new = '("ANTHROPIC_", "AWS_", "OLLAMA_")'
+# ---------- IAM policies (M5, infra/iam) ----------
+[[mutation]]
+name = "an execution role may call every ECR action"
+file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
+old = '"ecr:BatchGetImage"'
+new = '"ecr:*"'
+
+[[mutation]]
+name = "a role trusts any account's ECS tasks"
+file = "infra/terraform/modules/iam/policies/trust.json.tftpl"
+# The comma goes too, so the mutant is valid JSON and only the guard can catch it.
+old = '''["sts:AssumeRole"],
+      "Condition": {
+        "StringEquals": { "aws:SourceAccount": "${account_id}" }
+      }'''
+new = '["sts:AssumeRole"]'
+
+[[mutation]]
+name = "a role can be assumed by a service other than ECS tasks"
+file = "infra/terraform/modules/iam/policies/trust.json.tftpl"
+old = '"ecs-tasks.amazonaws.com"'
+new = '"ec2.amazonaws.com"'
+
+[[mutation]]
+name = "an execution role may pull from any ECR repository"
+file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
+old = '"Resource": ["${repository_arn}"]'
+new = '"Resource": ["*"]'
+
+[[mutation]]
+name = "an execution role may write to any log group"
+file = "infra/terraform/modules/iam/policies/execution_base.json.tftpl"
+old = '"${log_group_arn}:log-stream:*"'
+new = '"*"'
+
+[[mutation]]
+name = "a policy grants a wildcard action"
+file = "infra/terraform/modules/iam/policies/execution_secret.json.tftpl"
+old = '"secretsmanager:GetSecretValue"'
+new = '"secretsmanager:*"'
+
+[[mutation]]
+name = "a granted action has no justification row"
+file = "docs/DEPLOYMENT.md"
+old = '| `ecr:BatchGetImage` |'
+new = '| `ecr:BatchGetImages` |'
+
+# ---------- Terraform (M5, infra/iam) ----------
+[[mutation]]
+name = "Terraform accepts any newer version than the one CI validates with"
+file = "infra/terraform/versions.tf"
+old = 'required_version = "= 1.17.3"'
+new = 'required_version = ">= 1.17"'
+
+[[mutation]]
+name = "resources are created without the Project tag"
+file = "infra/terraform/main.tf"
+old = 'Project = "underwriting"'
+new = 'project = "underwriting"'
+
+[[mutation]]
+name = "resource names use a prefix other than the shared-account one"
+file = "infra/terraform/main.tf"
+old = 'prefix = "cohort2-teamjulian-underwriting"'
+new = 'prefix = "cohort2-underwriting"'
+
+[[mutation]]
+name = "the OpenAI task role gets a policy"
+file = "infra/terraform/modules/iam/main.tf"
+old = 'task_openai  = []'
+new = 'task_openai  = ["execution_secret"]'
+
+[[mutation]]
+name = "the Bedrock execution role can read the OpenAI secret"
+file = "infra/terraform/modules/iam/main.tf"
+old = 'exec_bedrock = ["execution_base"]'
+new = 'exec_bedrock = ["execution_base", "execution_secret"]'
+
+[[mutation]]
+name = "the IAM module attaches a managed policy"
+file = "infra/terraform/modules/iam/main.tf"
+old = 'resource "aws_iam_role_policy" "this"'
+new = 'resource "aws_iam_role_policy_attachment" "this"'
+
+[[mutation]]
+name = "a role name skips the shared-account prefix"
+file = "infra/terraform/modules/iam/main.tf"
+old = '"${var.prefix}-${replace(each.key, "_", "-")}"'
+new = '"underwriting-${replace(each.key, "_", "-")}"'
+
+[[mutation]]
+name = "a resource name writes the prefix out instead of deriving it"
+file = "infra/terraform/modules/iam/main.tf"
+old = '"${var.prefix}-openai-api-key"'
+new = '"cohort2-teamjulian-underwriting-openai-api-key"'
+
+[[mutation]]
+name = "the IAM module names its resources from another prefix"
+file = "infra/terraform/main.tf"
+old = 'prefix         = local.prefix'
+new = 'prefix         = "underwriting"'
+
+[[mutation]]
+name = "the execution roles may write to every log group"
+file = "infra/terraform/main.tf"
+old = ':log-group:/${local.prefix}/intake"'
+new = ':log-group:*"'
+
+[[mutation]]
+name = "the execution roles may pull from every repository"
+file = "infra/terraform/main.tf"
+old = ':repository/${local.prefix}"'
+new = ':repository/*"'
+
+[[mutation]]
+name = "the account id is written in the repo instead of read at apply time"
+file = "infra/terraform/main.tf"
+old = 'account_id = data.aws_caller_identity.current.account_id'
+new = 'account_id = "written-by-hand"'
+
+[[mutation]]
+name = "Terraform stores the OpenAI key value in its state"
+file = "infra/terraform/main.tf"
+old = 'data "aws_caller_identity" "current" {}'
+new = '''data "aws_caller_identity" "current" {}
+
+resource "aws_secretsmanager_secret_version" "openai" {
+  secret_id     = module.iam.openai_secret_arn
+  secret_string = var.owner
+}'''
 
 [[mutation]]
 name = "a refused Ollama connection is provider-unavailable, not retried"
