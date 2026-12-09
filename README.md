@@ -173,6 +173,14 @@ Test-first, Arrange-Act-Assert, one behaviour and few asserts per test: one is t
 | `make image-check` | the `slow` image tests against a built image (`IMAGE`, default `week9-intake:local`) |
 | `pytest -m eval` | paid model calls, manual only |
 
+The real Bedrock check makes one paid call of a fraction of a cent, so it is marked `eval` as
+well as `slow` and runs only on the owner's go-ahead. It skips when `AWS_PROFILE` is not set.
+
+```bash
+aws sso login --sso-session cohort2
+AWS_PROFILE=cohort2-power pytest -m eval -rs tests/integration/test_real_bedrock.py
+```
+
 Fast tests cannot open a connection or see `OPENAI_*`, `ANTHROPIC_*`, `AWS_*` or `OLLAMA_*` variables
 (`tests/conftest.py`). A test that needs a real service is marked `slow` or `eval`. Warnings
 fail the run. When you add a guardrail, add a mutation for it to `mutations.toml` in the same branch.
