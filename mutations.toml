@@ -312,3 +312,10 @@ name = "a granted action has no justification row"
 file = "docs/DEPLOYMENT.md"
 old = '| `ecr:BatchGetImage` |'
 new = '| `ecr:BatchGetImages` |'
+
+# ---------- Terraform (M5, infra/iam) ----------
+[[mutation]]
+name = "Terraform accepts any newer version than the one CI validates with"
+file = "infra/terraform/versions.tf"
+old = 'required_version = "= 1.17.3"'
+new = 'required_version = ">= 1.17"'

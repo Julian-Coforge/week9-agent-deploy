@@ -33,6 +33,9 @@ dev = [
     # The nodejs extra ships Node as a wheel, so pyright needs no system Node.
     "pyright[nodejs]==1.1.414",
     "pytest==9.2.0",
+    # Parses the .tf files for the Terraform guards (tests/unit/test_terraform_guards.py), so
+    # `make mutation` can break them with no Terraform binary or credentials. Ships py.typed.
+    "python-hcl2==8.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.6",
 ]

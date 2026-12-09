@@ -88,6 +88,9 @@ jobs:
 
       - uses: hashicorp/setup-terraform@v4
         if: steps.detect.outputs.present == 'true'
+        with:
+          # Equal to required_version in infra/terraform/versions.tf (a fast test checks both).
+          terraform_version: 1.17.3
 
       - name: fmt
         if: steps.detect.outputs.present == 'true'
