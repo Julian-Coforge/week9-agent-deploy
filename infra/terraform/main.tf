@@ -55,3 +55,13 @@ module "network" {
   bedrock_subnet_cidr = local.subnet_cidrs.private_bedrock
   availability_zone   = local.availability_zone
 }
+
+module "endpoints" {
+  source = "./modules/endpoints"
+
+  prefix                     = local.prefix
+  vpc_id                     = module.network.vpc_id
+  bedrock_subnet_id          = module.network.bedrock_subnet_id
+  bedrock_route_table_id     = module.network.bedrock_route_table_id
+  endpoint_security_group_id = module.network.endpoint_security_group_id
+}

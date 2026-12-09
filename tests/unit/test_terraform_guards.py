@@ -132,6 +132,39 @@ EXPECTED_VPC_SETTINGS = {
 # equal or overlap any of them.
 TAKEN_CIDRS = ["10.0.0.0/16", "10.40.0.0/16", "10.43.0.0/16", "10.50.0.0/16", "172.31.0.0/16"]
 
+# ---------- endpoints (PLAN.md §2a) ----------
+ENDPOINTS_MODULE = TERRAFORM / "modules/endpoints"
+REGIONAL_SERVICE = "com.amazonaws.${data.aws_region.current.region}"
+# Image pull (ECR API and registry) and container logs. Each costs money every hour it exists,
+# so the list is exact.
+EXPECTED_INTERFACE_SERVICES = ["ecr.api", "ecr.dkr", "logs"]
+# One resource per module, keyed (module, label).
+EXPECTED_INTERFACE_ENDPOINT_SERVICES = {
+    ("endpoints", "interface"): (
+        "${toset(local.interface_services)}",
+        f"{REGIONAL_SERVICE}.${{each.key}}",
+    ),
+}
+# Private DNS makes the usual service names resolve to the endpoints, so the task needs no route.
+EXPECTED_INTERFACE_PRIVATE_DNS = {("endpoints", "interface"): (True,)}
+EXPECTED_INTERFACE_PLACEMENT = {
+    ("endpoints", "interface"): (
+        ["${var.bedrock_subnet_id}"],
+        ["${var.endpoint_security_group_id}"],
+    ),
+}
+EXPECTED_GATEWAY_ENDPOINTS = {
+    ("endpoints", "s3"): (f"{REGIONAL_SERVICE}.s3", ["${var.bedrock_route_table_id}"]),
+}
+EXPECTED_ENDPOINTS_MODULE_INPUTS = {
+    "source": "./modules/endpoints",
+    "prefix": "${local.prefix}",
+    "vpc_id": "${module.network.vpc_id}",
+    "bedrock_subnet_id": "${module.network.bedrock_subnet_id}",
+    "bedrock_route_table_id": "${module.network.bedrock_route_table_id}",
+    "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
+}
+
 
 @cache
 def _parsed(path: Path) -> dict[str, Any]:
@@ -217,6 +250,15 @@ def _inline_rules() -> list[str]:
 def _overlapping_taken_ranges(cidr: str) -> list[str]:
     ours = ip_network(cidr)
     return [taken for taken in TAKEN_CIDRS if ours.overlaps(ip_network(taken))]
+
+
+def _endpoint_values(endpoint_type: str, *keys: str) -> dict[tuple[str, str], tuple[Any, ...]]:
+    """The named arguments of each VPC endpoint of one type, keyed (module, label)."""
+    return {
+        (endpoint.module, endpoint.label): tuple(endpoint.body.get(key) for key in keys)
+        for endpoint in _of_kind("aws_vpc_endpoint")
+        if endpoint.body.get("vpc_endpoint_type") == endpoint_type
+    }
 
 
 def _vpc_settings() -> dict[str, Any]:
@@ -370,6 +412,39 @@ def test_vpc_cidr_overlaps_no_taken_range() -> None:
 def test_overlap_check_when_range_sits_inside_a_taken_one_reports_it() -> None:
     # The check itself, so the test above cannot pass by never finding anything.
     assert _overlapping_taken_ranges("10.40.128.0/17") == ["10.40.0.0/16"]
+
+
+# ---------- endpoints ----------
+def test_endpoints_module_inputs_come_from_network_outputs() -> None:
+    assert _module_call("endpoints") == EXPECTED_ENDPOINTS_MODULE_INPUTS
+
+
+def test_interface_endpoint_services_are_ecr_api_ecr_dkr_and_logs() -> None:
+    assert (
+        _locals(ENDPOINTS_MODULE / "main.tf")["interface_services"] == EXPECTED_INTERFACE_SERVICES
+    )
+
+
+def test_interface_endpoints_are_one_resource_per_listed_service() -> None:
+    services = _endpoint_values("Interface", "for_each", "service_name")
+
+    assert services == EXPECTED_INTERFACE_ENDPOINT_SERVICES
+
+
+def test_interface_endpoints_have_private_dns_on() -> None:
+    assert _endpoint_values("Interface", "private_dns_enabled") == EXPECTED_INTERFACE_PRIVATE_DNS
+
+
+def test_interface_endpoints_sit_behind_the_endpoint_security_group() -> None:
+    placement = _endpoint_values("Interface", "subnet_ids", "security_group_ids")
+
+    assert placement == EXPECTED_INTERFACE_PLACEMENT
+
+
+def test_s3_gateway_endpoint_attaches_to_the_bedrock_route_table_only() -> None:
+    gateways = _endpoint_values("Gateway", "service_name", "route_table_ids")
+
+    assert gateways == EXPECTED_GATEWAY_ENDPOINTS
 
 
 # ---------- secrets ----------

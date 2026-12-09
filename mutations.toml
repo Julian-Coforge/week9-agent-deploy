@@ -529,3 +529,40 @@ new = '''resource "aws_security_group_rule" "endpoint_from_anywhere" {
 }
 
 resource "aws_security_group" "endpoint" {'''
+
+# ---------- endpoints (M5, infra/network) ----------
+[[mutation]]
+name = "the endpoints module is wired to a route table other than private-bedrock's"
+file = "infra/terraform/main.tf"
+old = 'bedrock_route_table_id     = module.network.bedrock_route_table_id'
+new = 'bedrock_route_table_id     = module.network.vpc_id'
+
+[[mutation]]
+name = "the logs interface endpoint is dropped"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = 'interface_services = ["ecr.api", "ecr.dkr", "logs"]'
+new = 'interface_services = ["ecr.api", "ecr.dkr"]'
+
+[[mutation]]
+name = "the interface endpoints ignore the service list"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = 'for_each = toset(local.interface_services)'
+new = 'for_each = toset(["ecr.api", "ecr.dkr", "logs", "ssm"])'
+
+[[mutation]]
+name = "the interface endpoints have private DNS off, so service names resolve to public addresses"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = 'private_dns_enabled = true'
+new = 'private_dns_enabled = false'
+
+[[mutation]]
+name = "the interface endpoints fall back to the VPC's default security group"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = 'security_group_ids = [var.endpoint_security_group_id]'
+new = 'security_group_ids = []'
+
+[[mutation]]
+name = "the S3 gateway is not on the private-bedrock route table, so image layers cannot download"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = 'route_table_ids   = [var.bedrock_route_table_id]'
+new = 'route_table_ids   = []'
