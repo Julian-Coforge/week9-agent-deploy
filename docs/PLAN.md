@@ -633,9 +633,9 @@ Before export, check every screenshot for keys, account IDs you would rather mas
 
 ## Rubric checklist (100 pts)
 
-- [ ] **IAM role scoped to least privilege**, with a justification for each permission (20)
-- [ ] **AWS deployment via ECR + ECS/Fargate** runs under that IAM role (15)
-- [ ] **Networking is deliberate and documented**: subnet choice and security group rules (15)
+- [x] **IAM role scoped to least privilege**, with a justification for each permission (20)
+- [x] **AWS deployment via ECR + ECS/Fargate** runs under that IAM role (15)
+- [x] **Networking is deliberate and documented**: subnet choice and security group rules (15)
 - [ ] **Ollama on-prem deployment** runs and produces reasonable output (15)
 - [ ] **Docs explain the architectural differences** between the two deployments, air-gap considerations, and why clients need on-prem (15)
 - [ ] **Comparison of cost, complexity and output quality**, with a recommendation for a strict data-residency client vs one without (10)
@@ -647,7 +647,7 @@ Before export, check every screenshot for keys, account IDs you would rather mas
 - [ ] 2. Eval harness: 3 apps × all backends; field accuracy, retries, latency, cost
 - [ ] 3. Air-gap proof: agent container on an internal Docker network, reaching only Ollama
 - [ ] 4. IaC for IAM, VPC, SG, ECR, task definitions, with teardown
-- [ ] 5. PII redaction (national IDs) before logs reach CloudWatch
+- [x] 5. PII redaction (national IDs) before logs reach CloudWatch
 - [ ] 6. GitHub Actions CI: lint, types, pytest, image build
 
 ## Deliverable checklist
