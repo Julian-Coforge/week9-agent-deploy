@@ -35,6 +35,7 @@ BASE_ROW = ResultRow(
     correct=7,
     total=8,
     wrong_fields=("date_of_birth",),
+    error="",
 )
 
 
@@ -106,6 +107,12 @@ def test_results_csv_joins_wrong_field_names_with_semicolons() -> None:
     row = _row(wrong_fields=("date_of_birth", "declared_prior_claims[1]"))
 
     assert _csv_lines([row])[0]["wrong_fields"] == "date_of_birth;declared_prior_claims[1]"
+
+
+def test_results_csv_writes_the_error_type() -> None:
+    row = _row(outcome="escalated", error="ProviderUnavailableError")
+
+    assert _csv_lines([row])[0]["error"] == "ProviderUnavailableError"
 
 
 def test_results_csv_writes_accuracy_to_three_places() -> None:

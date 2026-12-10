@@ -9,7 +9,7 @@ import json
 import pytest
 
 from tests.fakes import FAKE_MODEL, ExplodingLLM, FakeClock, ScriptedLLM
-from underwriting.domain.errors import TransientError
+from underwriting.domain.errors import ProviderUnavailableError, TransientError
 from underwriting.domain.models import RawApplication
 from underwriting.evaluation.harness import (
     BackendPlan,
@@ -165,6 +165,25 @@ def test_eval_row_after_all_attempts_fail_marks_escalated() -> None:
 
 def test_eval_row_after_all_attempts_fail_scores_zero() -> None:
     assert _first_row([TransientError("timeout")] * 3).accuracy == 0.0
+
+
+# ---------- why a run failed: the error type only, never its message (no PII) ----------
+def test_eval_row_after_permanent_failure_records_the_error_type() -> None:
+    row = _first_row([ProviderUnavailableError("401 for Priya Raman")])
+
+    assert (row.attempts, row.error) == (1, "ProviderUnavailableError")
+
+
+def test_eval_row_after_unclassified_failure_records_its_type() -> None:
+    assert _first_row([RuntimeError("boom")]).error == "RuntimeError"
+
+
+def test_eval_row_after_transient_failures_records_the_last_error_type() -> None:
+    assert _first_row([TransientError("timeout")] * 3).error == "TransientError"
+
+
+def test_eval_row_that_succeeded_records_no_error() -> None:
+    assert _first_row([TransientError("busy"), EXTRACTION]).error == ""
 
 
 def test_eval_row_records_latency_from_the_clock() -> None:
