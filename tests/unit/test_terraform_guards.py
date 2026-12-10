@@ -32,14 +32,13 @@ EXPECTED_DEFAULT_TAGS = {
     "owner": "${var.owner}",
     "env": "lab",
 }
-# Which policy templates each role gets (PLAN.md §9, D11). task_bedrock gains its template with
-# the Bedrock variant (M6). exec_bedrock never gets execution_secret: a Bedrock task cannot read
-# the OpenAI key.
+# Which policy templates each role gets (PLAN.md §9, D11). exec_bedrock never gets
+# execution_secret: a Bedrock task cannot read the OpenAI key. Only task_bedrock calls an AWS API.
 EXPECTED_ROLE_POLICIES = {
     "exec_openai": ["execution_base", "execution_secret"],
     "exec_bedrock": ["execution_base"],
     "task_openai": [],
-    "task_bedrock": [],
+    "task_bedrock": ["task_bedrock"],
 }
 # Roles and their inline policies, plus the empty secret whose ARN exec_openai's policy names.
 # No managed policy attachments and no aws_iam_policy.
@@ -53,12 +52,31 @@ EXPECTED_POLICY_VALUES = {
         "arn:aws:logs:${local.region}:${local.account_id}:log-group:/${local.prefix}/intake"
     ),
 }
+# GPT-6.2 Sol on Bedrock is callable only through the us. inference profile (PLAN.md D12). IAM
+# checks the profile and the model in each Region it routes to, which from us-east-1 is us-east-1
+# only (PLAN.md §9), so two ARNs. Built once in the root, from names and the account id.
+EXPECTED_BEDROCK_LOCALS = {
+    "bedrock_inference_profile_id": "us.openai.gpt-6.2-sol",
+    "bedrock_inference_profile_arn": (
+        "arn:aws:bedrock:${local.region}:${local.account_id}:inference-profile/"
+        "${local.bedrock_inference_profile_id}"
+    ),
+    "bedrock_foundation_model_arn": (
+        "arn:aws:bedrock:${local.region}::foundation-model/openai.gpt-6.2-sol"
+    ),
+}
+# The task role and the bedrock-runtime endpoint policy both name these, from the same locals.
+BEDROCK_MODEL_ARN_INPUTS = {
+    "bedrock_inference_profile_arn": "${local.bedrock_inference_profile_arn}",
+    "bedrock_foundation_model_arn": "${local.bedrock_foundation_model_arn}",
+}
 EXPECTED_IAM_MODULE_INPUTS = {
     "source": "./modules/iam",
     "prefix": "${local.prefix}",
     "account_id": "${local.account_id}",
     "repository_arn": "${local.repository_arn}",
     "log_group_arn": "${local.log_group_arn}",
+    **BEDROCK_MODEL_ARN_INPUTS,
 }
 # The value of a secret would be stored in Terraform state; the owner puts it from their shell.
 SECRET_VALUE_RESOURCE = "aws_secretsmanager_secret_version"
@@ -147,13 +165,20 @@ TAKEN_CIDRS = ["10.0.0.0/16", "10.40.0.0/16", "10.43.0.0/16", "10.50.0.0/16", "1
 # ---------- endpoints (PLAN.md §2a) ----------
 ENDPOINTS_MODULE = TERRAFORM / "modules/endpoints"
 REGIONAL_SERVICE = "com.amazonaws.${data.aws_region.current.region}"
-# Image pull (ECR API and registry) and container logs. Each costs money every hour it exists,
-# so the list is exact.
-EXPECTED_INTERFACE_SERVICES = ["ecr.api", "ecr.dkr", "logs"]
+# Model calls, image pull (ECR API and registry) and container logs. Each costs money every hour
+# it exists, so the list is exact.
+EXPECTED_INTERFACE_SERVICES = ["bedrock-runtime", "ecr.api", "ecr.dkr", "logs"]
+# Service => its endpoint policy template. Only bedrock-runtime gets one: the rest keep AWS's
+# default policy, and their callers are already limited by the execution roles.
+EXPECTED_ENDPOINT_POLICY_TEMPLATES = {"bedrock-runtime": "bedrock_runtime"}
+EXPECTED_ENDPOINT_POLICY = (
+    "${each.value == null ? null : "
+    'templatefile("${path.module}/policies/${each.value}.json.tftpl", local.policy_values)}'
+)
 # One resource per module, keyed (module, label).
 EXPECTED_INTERFACE_ENDPOINT_SERVICES = {
     ("endpoints", "interface"): (
-        "${toset(local.interface_services)}",
+        "${local.interface_endpoints}",
         f"{REGIONAL_SERVICE}.${{each.key}}",
     ),
     # Only the OpenAI variant reads a secret, so its endpoint is created and billed with the NAT.
@@ -184,7 +209,9 @@ EXPECTED_ENDPOINTS_MODULE_INPUTS = {
     "bedrock_subnet_id": "${module.network.bedrock_subnet_id}",
     "bedrock_route_table_id": "${module.network.bedrock_route_table_id}",
     "endpoint_security_group_id": "${module.network.endpoint_security_group_id}",
+    **BEDROCK_MODEL_ARN_INPUTS,
 }
+ENDPOINT_POLICY_TEMPLATES = ENDPOINTS_MODULE / "policies"
 
 # ---------- nat (PLAN.md §2a, §9) ----------
 # The only resource types that give a path to or from the internet. They may live in modules/nat
@@ -223,11 +250,13 @@ EXPECTED_ECS_MODULE_INPUTS = {
     "role_arns": "${module.iam.role_arns}",
     "openai_secret_arn": "${module.iam.openai_secret_arn}",
     "openai_base_url": "${var.openai_base_url}",
+    "bedrock_inference_profile_id": "${local.bedrock_inference_profile_id}",
 }
-# Which roles each task variant runs under (PLAN.md §9, D11). The Bedrock variant (M6) adds a
-# row. The OpenAI task runs under the one execution role that may read the OpenAI key.
+# Which roles each task variant runs under (PLAN.md §9, D11). The OpenAI task runs under the one
+# execution role that may read the OpenAI key; the Bedrock task under the one that may not.
 EXPECTED_TASK_VARIANTS = {
     "openai": {"execution_role": "exec_openai", "task_role": "task_openai"},
+    "bedrock": {"execution_role": "exec_bedrock", "task_role": "task_bedrock"},
 }
 # One task definition per variant, and none until an image is pushed: the image is referenced by
 # digest, and the digest exists only after the push (PLAN.md §2 row 4).
@@ -273,6 +302,21 @@ EXPECTED_RUN_TASK_OPENAI = (
     "subnet_id = module.nat[0].private_openai_subnet_id, "
     "security_group_id = module.nat[0].openai_task_security_group_id} : null}"
 )
+# The Bedrock path (module.network) always exists, so the Bedrock variant is runnable as soon as
+# its task definition exists. It runs in private-bedrock, which has no route out of the VPC.
+EXPECTED_RUN_TASK_BEDROCK = (
+    '${contains(keys(module.ecs.task_definition_arns), "bedrock") ? '
+    '{task_definition_arn = module.ecs.task_definition_arns["bedrock"], '
+    "subnet_id = module.network.bedrock_subnet_id, "
+    "security_group_id = module.network.bedrock_task_security_group_id} : null}"
+)
+EXPECTED_NETWORK_OUTPUTS = {
+    "vpc_id": "${aws_vpc.this.id}",
+    "bedrock_subnet_id": "${aws_subnet.private_bedrock.id}",
+    "bedrock_route_table_id": "${aws_route_table.private_bedrock.id}",
+    "endpoint_security_group_id": "${aws_security_group.endpoint.id}",
+    "bedrock_task_security_group_id": "${aws_security_group.bedrock_task.id}",
+}
 # The OpenAI task runs in the private-openai subnet, whose default route is the NAT gateway.
 EXPECTED_NAT_OUTPUTS = {
     "private_openai_subnet_id": "${aws_subnet.private_openai.id}",
@@ -381,6 +425,20 @@ def _endpoint_values(endpoint_type: str, *keys: str) -> dict[tuple[str, str], tu
         (endpoint.module, endpoint.label): tuple(endpoint.body.get(key) for key in keys)
         for endpoint in _of_kind("aws_vpc_endpoint")
         if endpoint.body.get("vpc_endpoint_type") == endpoint_type
+    }
+
+
+def _endpoint_policy_templates() -> dict[str, str]:
+    """Each interface service that carries an endpoint policy, and its template's name."""
+    endpoints = _locals(ENDPOINTS_MODULE / "main.tf")["interface_endpoints"]
+    return {service: template for service, template in endpoints.items() if template is not None}
+
+
+def _endpoint_policy_placeholders() -> set[str]:
+    return {
+        name
+        for path in ENDPOINT_POLICY_TEMPLATES.iterdir()
+        for name in TEMPLATE_PLACEHOLDER.findall(path.read_text())
     }
 
 
@@ -585,6 +643,14 @@ def test_policy_values_name_one_repository_and_one_log_group() -> None:
     assert policy_values == EXPECTED_POLICY_VALUES
 
 
+def test_bedrock_locals_name_one_inference_profile_and_its_us_east_1_model() -> None:
+    root_locals = _locals(TERRAFORM / "main.tf")
+
+    bedrock_locals = {key: root_locals.get(key) for key in EXPECTED_BEDROCK_LOCALS}
+
+    assert bedrock_locals == EXPECTED_BEDROCK_LOCALS
+
+
 # ---------- network: security groups ----------
 def test_task_security_group_has_no_ingress_rules() -> None:
     assert _groups_with_rules("ingress") == SECURITY_GROUPS_WITH_INGRESS
@@ -641,10 +707,36 @@ def test_endpoints_module_inputs_come_from_network_outputs() -> None:
     assert _module_call("endpoints") == EXPECTED_ENDPOINTS_MODULE_INPUTS
 
 
-def test_interface_endpoint_services_are_ecr_api_ecr_dkr_and_logs() -> None:
-    assert (
-        _locals(ENDPOINTS_MODULE / "main.tf")["interface_services"] == EXPECTED_INTERFACE_SERVICES
-    )
+def test_interface_endpoint_services_are_bedrock_runtime_ecr_api_ecr_dkr_and_logs() -> None:
+    services = sorted(_locals(ENDPOINTS_MODULE / "main.tf")["interface_endpoints"])
+
+    assert services == EXPECTED_INTERFACE_SERVICES
+
+
+def test_interface_endpoint_policy_only_on_bedrock_runtime() -> None:
+    assert _endpoint_policy_templates() == EXPECTED_ENDPOINT_POLICY_TEMPLATES
+
+
+def test_interface_endpoint_policy_renders_the_template_its_service_names() -> None:
+    assert _endpoint_values("Interface", "policy") == {
+        ("endpoints", "interface"): (EXPECTED_ENDPOINT_POLICY,),
+        ("nat", "secretsmanager"): (None,),
+    }
+
+
+def test_endpoint_policy_templates_use_exactly_the_values_the_module_passes() -> None:
+    passed = set(_locals(ENDPOINTS_MODULE / "main.tf")["policy_values"])
+
+    assert _endpoint_policy_placeholders() == passed
+
+
+@pytest.mark.parametrize("module", ["iam", "endpoints"], ids=str)
+def test_bedrock_model_arns_reach_module_from_the_same_root_locals(module: str) -> None:
+    call = _module_call(module)
+
+    arns = {key: call.get(key) for key in BEDROCK_MODEL_ARN_INPUTS}
+
+    assert arns == BEDROCK_MODEL_ARN_INPUTS
 
 
 def test_interface_endpoints_are_one_resource_per_listed_service() -> None:
@@ -844,9 +936,16 @@ def test_run_task_output_openai_variant_is_null_until_its_task_and_network_exist
     assert variants["openai"] == EXPECTED_RUN_TASK_OPENAI
 
 
+def test_run_task_output_bedrock_variant_is_null_until_its_task_definition_exists() -> None:
+    variants = _output_values(TERRAFORM / "outputs.tf")["run_task"]["variants"]
+
+    assert variants["bedrock"] == EXPECTED_RUN_TASK_BEDROCK
+
+
 def test_run_task_output_reads_module_outputs_that_name_the_right_resources() -> None:
     assert _output_values(ECS_MODULE / "outputs.tf") == EXPECTED_ECS_OUTPUTS
     assert _output_values(TERRAFORM / "modules/nat/outputs.tf") == EXPECTED_NAT_OUTPUTS
+    assert _output_values(TERRAFORM / "modules/network/outputs.tf") == EXPECTED_NETWORK_OUTPUTS
 
 
 def test_repository_url_output_is_the_ecr_repository() -> None:

@@ -109,8 +109,8 @@ must already exist ([infra/terraform/README.md](infra/terraform/README.md#applyi
    unset OPENAI_KEY_VALUE
    ```
 
-5. Create the task definition and the OpenAI variant's NAT path, with Admin. The task calls
-   the address in `openai_base_url` (`infra/terraform/terraform.tfvars`): the Foundry resource's
+5. Create the task definitions, one per variant, and the OpenAI variant's NAT path, with Admin.
+   The OpenAI task calls the address in `openai_base_url` (`infra/terraform/terraform.tfvars`): the Foundry resource's
    endpoint, ending `/openai/v1/`.
 
    ```bash
@@ -136,11 +136,22 @@ must already exist ([infra/terraform/README.md](infra/terraform/README.md#applyi
    ```
 
 8. Turn the OpenAI variant off the same hour, with Admin. This destroys the NAT path only.
-   Leaving out `image_digest` also removes the task definition, which costs nothing either way.
+   Leaving out `image_digest` also removes the task definitions, which cost nothing either way.
 
    ```bash
    AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply -var enable_openai_variant=false
    ```
+
+The Bedrock variant needs no NAT and no key: it reaches Bedrock through the `bedrock-runtime`
+endpoint and signs with its task role. No Marketplace step is outstanding: a Converse call to
+`us.openai.gpt-6.2-sol` succeeded from `cohort2-power` on 2026-12-08. The task role's first call
+is the first Bedrock run. With Admin, keep the image digest and start it. Read the result as in
+step 7; its log streams start with `bedrock/`.
+
+```bash
+AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply -var image_digest=sha256:<digest>
+scripts/aws_run_task.sh bedrock cohort2-admin
+```
 
 The NAT gateway with its public IP costs about $1.20 a day and the interface endpoints about $1
 a day (PLAN.md §4). Run `terraform destroy` when no run is planned. The repository address and

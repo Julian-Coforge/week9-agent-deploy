@@ -14,7 +14,7 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 **Tier: Prototype, with production-grade security and cost sections.** The tier fits because this is a course lab with no real users or real applicant data. The security, IAM, networking and cost sections are still written in full, because 60 of the 100 rubric points are about them.
 
-**Main risks:** GPT-6.2 Sol on Bedrock can only be called through an inference profile, which widens the IAM resource list from one ARN to four (§9, D12); the AWS account is shared with other teams (D13); NAT gateways and interface endpoints cost money even when idle.
+**Main risks:** GPT-6.2 Sol on Bedrock can only be called through an inference profile, which widens the IAM resource list from one ARN to two (§9, D12; was four until 2026-12-09); the AWS account is shared with other teams (D13); NAT gateways and interface endpoints cost money even when idle.
 
 **Estimated cost:** about **$3.30 total** if infrastructure is torn down the same day it goes up (see §4). Model spend for the whole lab is about $0.60. That figure is an estimate: GPT-6.2 Sol always spends some reasoning tokens, billed as output, so the per-run cost is set from the M1b baseline run, not from the Sonnet run in M0.
 
@@ -28,7 +28,7 @@ The agent logic stays the same everywhere. Only the `LLMClient` adapter and the 
 
 Source: [`architecture.mmd`](architecture.mmd), also rendered as [`architecture.svg`](architecture.svg). Dashed red = temporary (NAT exists only for the openai-variant demo). Green = network or security controls. Yellow = IAM roles.
 
-**The diagram is behind the text on four points** proposed in §14 (D10 to D13): it shows one execution role (the text has two), one private subnet (two), "1 model ARN" on the Bedrock task role (one profile ARN plus three model ARNs) and the log group `/week9/intake` (`/cohort2-teamjulian-underwriting/intake`). It is redrawn from `architecture.mmd` once those rows are agreed. The model names in it already show GPT-6.2 Sol (D15).
+**The diagram is behind the text on four points** proposed in §14 (D10 to D13): it shows one execution role (the text has two), one private subnet (two), "1 model ARN" on the Bedrock task role (one profile ARN plus one model ARN, §9) and the log group `/week9/intake` (`/cohort2-teamjulian-underwriting/intake`). It is redrawn from `architecture.mmd` once those rows are agreed. The model names in it already show GPT-6.2 Sol (D15).
 
 ```mermaid
 flowchart LR
@@ -152,7 +152,7 @@ ECR ──pull (via ecr.api, ecr.dkr endpoints + S3 gateway)──┐
 
 The drawing shows one private subnet. The proposal (D11) is two, in the same AZ, so the Bedrock path never has a default route, even while the NAT exists:
 
-- **Bedrock variant:** runs in `private-bedrock`, whose route table holds the local route and the S3 gateway only, always. No NAT and no secret. Its task role allows `bedrock:InvokeModel` on the `us.openai.gpt-6.2-sol` inference-profile ARN and the model ARN in each of the three regions the profile routes to (§9). Its execution role cannot read the OpenAI secret.
+- **Bedrock variant:** runs in `private-bedrock`, whose route table holds the local route and the S3 gateway only, always. No NAT and no secret. Its task role allows `bedrock:InvokeModel` on the `us.openai.gpt-6.2-sol` inference-profile ARN and the model ARN in us-east-1, the one region the profile routes to from us-east-1 (§9). Its execution role cannot read the OpenAI secret.
 - **OpenAI variant:** runs in `private-openai`, whose route table has a default route to a NAT gateway in a public subnet. That subnet, the NAT, the internet gateway and the `secretsmanager` endpoint all sit behind one Terraform variable (`enable_openai_variant`, off by default) and exist **only while that demo runs**. Its own execution role reads one secret (`OPENAI_API_KEY`), and its task role is empty.
 
 Interface endpoints are reachable from both subnets, so the second subnet adds no endpoint cost.
@@ -339,14 +339,16 @@ The per-milestone test-first backlogs are in §13.
   | Execution role, openai variant only | `secretsmanager:GetSecretValue` | One secret ARN | Inject `OPENAI_API_KEY` at start-up, so it is never baked into the image |
   | Execution role, bedrock variant | nothing more | | A separate role, so a Bedrock task cannot read the OpenAI secret |
   | Task role, openai variant | none | | The app calls no AWS APIs. An empty role shows that |
-  | Task role, bedrock variant | `bedrock:InvokeModel` | Four ARNs: the `us.openai.gpt-6.2-sol` inference-profile ARN in us-east-1, and the `openai.gpt-6.2-sol` foundation-model ARN in us-east-1, us-east-2 and us-west-2 | The only AWS call the agent makes. On `bedrock-runtime`, Bedrock serves the model through the `us.` or `global.` profile only (no in-region calls), and IAM checks both the profile and the model in whichever region the profile routes the call to. The `us.` profile from us-east-1 routes to us-east-1, us-east-2 and us-west-2 (model card) |
+  | Task role, bedrock variant | `bedrock:InvokeModel` | Two ARNs: the `us.openai.gpt-6.2-sol` inference-profile ARN in us-east-1, and the `openai.gpt-6.2-sol` foundation-model ARN in us-east-1 | The only AWS call the agent makes. On `bedrock-runtime`, Bedrock serves the model through the `us.` or `global.` profile only (no in-region calls), and IAM checks both the profile and the model in whichever region the profile routes the call to. Called from us-east-1, the `us.` profile routes to us-east-1 only (see the note below) |
+
+  **Two ARNs, not four (corrected 2026-12-09).** This row listed four ARNs, taken from the model card, which says the `us.` profile routes to us-east-1, us-east-2 and us-west-2. The profile's `models` list depends on the region it is called from. `GetInferenceProfile us.openai.gpt-6.2-sol`, read in each region on 2026-12-08, lists all three regions when called from us-east-2 or us-west-2, but only us-east-1 when called from us-east-1, which is where our tasks run. So the task role and the endpoint policy name two ARNs. AWS can add destinations to the profile later. If it does, the invoke fails with `AccessDeniedException` naming the new region's model ARN, and the fix is one line, the ARN local in `infra/terraform/main.tf`. With one destination region, the risk that an account policy blocks Bedrock in us-east-2 or us-west-2 (§12) no longer applies.
 
   **Marketplace subscription.** GPT-6.2 Sol is a third-party model sold through AWS Marketplace. Niraj accepts the subscription once from the Bedrock console under his own role before the first task runs, so the task role needs no `aws-marketplace:*` permission. If the first invoke still fails with `AccessDeniedException`, CloudTrail shows which action or ARN was missing (§11).
 
   **Wildcards (D10).** Two Resource wildcards are allowed and no others: `*` for `ecr:GetAuthorizationToken`, and the `:log-stream:*` suffix on the one log group. A unit test holds the allowed set, so a third wildcard fails the build. The log-stream ARN shape is taken from the AWS ARN format and is first proven by the first Fargate run.
 
   Not using the AWS managed `AmazonECSTaskExecutionRolePolicy`, because it grants ECR pull and log writes on `*`. A trust policy with `aws:SourceAccount` condition limits each role to ECS tasks in this account. The account is shared, so this condition does not separate us from the other teams; the prefix on role names and the exact resource ARNs do. No human credentials are used by the task.
-- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-openai` has a NAT route and exists only for the openai demo. Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the openai variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to the same four ARNs as the Bedrock task role.
+- **Network:** two private subnets in one AZ (§2a). `private-bedrock` never has a route to an internet gateway or NAT. `private-openai` has a NAT route and exists only for the openai demo. Security group: **no inbound rules**; outbound TCP 443 only, to the VPC CIDR (endpoints) plus `0.0.0.0/0` only on the openai variant. Endpoint security group allows inbound 443 only from the task SG. An endpoint policy on `bedrock-runtime` limits it to `bedrock:InvokeModel` on the same two ARNs as the Bedrock task role (four until 2026-12-09, see the IAM note above).
 - **Container:** pinned `python:3.12-slim` base by digest, non-root user, read-only root filesystem, no shell tools added.
 - **Dependencies:** pinned exactly in `pyproject.toml`; `pip-audit` in CI; ECR scan-on-push enabled.
 - **Sensitive data:** synthetic only. Redaction (§5) still applies, because the lab is practice for real regulated data.
@@ -382,7 +384,7 @@ The per-milestone test-first backlogs are in §13.
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Bedrock GPT-6.2 Sol needs a cross-region inference profile | Confirmed 2026-12-08 from the model card (no in-region calls on `bedrock-runtime`) | Medium: IAM and the endpoint policy list four ARNs, not one (§9); the regional profile costs 10% more than the API (§4) | Document why the four ARNs are still least privilege. Still unproven until the first invoke: that no account policy blocks Bedrock in us-east-2 or us-west-2, where the profile can route |
+| Bedrock GPT-6.2 Sol needs a cross-region inference profile | Confirmed 2026-12-08 from the model card (no in-region calls on `bedrock-runtime`) | Medium: IAM and the endpoint policy list two ARNs, not one (§9); the regional profile costs 10% more than the API (§4) | Document why the two ARNs are still least privilege. Updated 2026-12-09: from us-east-1 the profile routes to us-east-1 only, so the earlier open question, whether an account policy blocks Bedrock in us-east-2 or us-west-2, no longer applies. If AWS adds a destination, the invoke fails with `AccessDeniedException` naming that region's model ARN, and the fix is one line (§9) |
 | Another team's resources are changed or deleted by our commands (shared account) | Low | High | Prefix on every name, with a fast test that every resource name starts with it; no cleanup command outside the prefix; Admin role only for the three changing commands in §10, plus `terraform plan` and read-only IAM calls |
 | Bedrock model access not approved in time | Low | Medium | Request access in M0, not M6 |
 | GPT-6.2 Sol is not listed in Niraj's account (only some OpenAI models are) | Medium, until Niraj checks | Medium | Niraj checks that `us.openai.gpt-6.2-sol` appears in the Bedrock console before M1b starts. If it does not, pick the closest OpenAI model listed there for both backends and redo the price rows (§4, D15) |
@@ -515,12 +517,18 @@ PII redaction (M2) comes before anything reaches CloudWatch (M5), so no unredact
 - OpenAI-variant run on Fargate: done on 2026-12-09, task `STOPPED` with exit code 0 (measurements in §4). The key is provisioned through Azure Foundry, so the task definition sets `OPENAI_BASE_URL` from `var.openai_base_url`
 
 **M6 (Niraj)** Adapter code landed on `feat/bedrock-adapter`. `BedrockLLM` calls Converse with the output schema in `outputConfig` and `additionalModelRequestFields.text.format.strict` set, as the model card requires. `reasoning.effort` sits beside the documented `reasoning.summary`; that is inferred until the real test runs. botocore retries are off, so retrying is the pipeline's job (M7) and the throttling test checks for one attempt. Throttling, model-not-ready, model timeout, service unavailable and internal server errors are transient; access denied and rejected credentials are `ProviderUnavailableError`; validation, resource not found, model error and unknown errors are permanent. The profile id comes from `UW_BEDROCK_MODEL_ID`, not `UNDERWRITING_MODEL`. `build_llm_with_backend_bedrock_returns_bedrock_llm` is not a fast test: building a boto3 client resolves real credentials. The fast tests check the `bedrock` entry in `BACKENDS` and `bedrock_settings` instead.
+
+Terraform landed on `infra/bedrock-variant` (2026-12-09, not yet applied). The root `main.tf` names the profile id and builds the two ARNs once, as locals. The `task_bedrock` role gets one inline policy, `bedrock:InvokeModel` on those two ARNs. `bedrock-runtime` joins the interface endpoints in the private-bedrock subnet, and it alone carries an endpoint policy: the same action on the same two ARNs, so a role widened by mistake still cannot reach another model through the VPC. The endpoints module declares its services as one map, service to policy template or null. The ECS variants table gains `bedrock`, under `exec_bedrock` and `task_bedrock`. Its container has no `secrets` and sets `UW_LLM_BACKEND=bedrock`, `UW_BEDROCK_MODEL_ID` from the same profile-id local, and `AWS_REGION`. `run_task.variants.bedrock` is null until `image_digest` is set, and `scripts/aws_run_task.sh bedrock <profile>` needs no change. `terraform plan`, the apply and the first Bedrock task are still to run, so the two ARNs and the endpoint policy are first proven by that task.
 - `bedrock_complete_maps_request_to_converse_payload` (model id `us.openai.gpt-6.2-sol`)
 - `bedrock_complete_parses_converse_response`
 - `bedrock_complete_with_throttling_error_raises_transient_error` (was `..._retries_then_raises`: botocore no longer retries)
 - `bedrock_complete_with_access_denied_raises_provider_unavailable_error`
 - `task_role_bedrock_variant_allows_only_invoke_model_on_listed_arns`
 - `bedrock_endpoint_policy_resources_equal_task_role_resources`
+- `bedrock_endpoint_policy_allows_only_invoke_model`, `interface_endpoint_policy_only_on_bedrock_runtime`
+- `bedrock_locals_name_one_inference_profile_and_its_us_east_1_model`
+- `bedrock_container_has_no_secrets`, `bedrock_container_environment_selects_backend_profile_and_region`
+- `run_task_output_bedrock_variant_is_null_until_its_task_definition_exists`
 - `pricing_for_bedrock_profile_id_returns_configured_price`
 - `build_llm_with_backend_bedrock_returns_bedrock_llm`
 - `test_real_bedrock_complete_returns_text` (`slow` and `eval`, because it is a paid call; written, not yet run)
@@ -564,7 +572,7 @@ The text above already reads as if these are agreed, so the PR that adds them is
 
 | # | Decision | Options | Decision |
 |---|---|---|---|
-| D15 | Model for the external API and Bedrock, now that only OpenAI models are available on Bedrock in Niraj's account | Change only Bedrock / replace Sonnet everywhere | **Replace Sonnet everywhere (Julian).** Both cloud backends run **GPT-6.2 Sol**: `gpt-6.2-sol` on the OpenAI API ($2 / $10) and `us.openai.gpt-6.2-sol` on Bedrock ($2.20 / $11). Same model on both paths keeps the eval's one-variable rule. Bedrock is called with boto3 Converse over the existing `bedrock-runtime` endpoint, so IAM, the endpoint list and the four-ARN shape are unchanged. Not chosen: `gpt-oss-120b` on Bedrock ($0.15 / $0.60, in-region, one ARN), because it is not on the OpenAI API, so the API and Bedrock would compare two models; and the cheaper GPT-6 Luna ($0.10 / $0.50), which drops a tier from the Sonnet-class choice |
+| D15 | Model for the external API and Bedrock, now that only OpenAI models are available on Bedrock in Niraj's account | Change only Bedrock / replace Sonnet everywhere | **Replace Sonnet everywhere (Julian).** Both cloud backends run **GPT-6.2 Sol**: `gpt-6.2-sol` on the OpenAI API ($2 / $10) and `us.openai.gpt-6.2-sol` on Bedrock ($2.20 / $11). Same model on both paths keeps the eval's one-variable rule. Bedrock is called with boto3 Converse over the existing `bedrock-runtime` endpoint, so IAM, the endpoint list and the four-ARN shape are unchanged. Amended 2026-12-09: the shape is two ARNs, not four, because from us-east-1 the profile routes to us-east-1 only (§9 note). Not chosen: `gpt-oss-120b` on Bedrock ($0.15 / $0.60, in-region, one ARN), because it is not on the OpenAI API, so the API and Bedrock would compare two models; and the cheaper GPT-6 Luna ($0.10 / $0.50), which drops a tier from the Sonnet-class choice |
 
 Not changed here and still open with the cohort admin, because the account is shared: who owns the budget alarm (§4, §7, D8 assume Niraj's own account), whether the tags are activated for cost allocation, and whether a permissions boundary applies to roles we create.
 
@@ -623,7 +631,7 @@ Before export, check every screenshot for keys, account IDs you would rather mas
 
 ## Extended scope checklist
 
-- [ ] 1. `BedrockLLM` backend; task role with `bedrock:InvokeModel` on the inference profile and its three model ARNs; VPC endpoints, no NAT on that path
+- [ ] 1. `BedrockLLM` backend; task role with `bedrock:InvokeModel` on the inference profile and its us-east-1 model ARN; VPC endpoints, no NAT on that path
 - [ ] 2. Eval harness: 3 apps × all backends; field accuracy, retries, latency, cost
 - [ ] 3. Air-gap proof: agent container on an internal Docker network, reaching only Ollama
 - [ ] 4. IaC for IAM, VPC, SG, ECR, task definitions, with teardown

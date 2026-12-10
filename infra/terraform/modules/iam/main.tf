@@ -1,12 +1,11 @@
 locals {
   # The only place roles are declared: role => the policy templates it gets as inline policies.
-  # task_bedrock is empty for now. Its template (bedrock:InvokeModel) lands with
-  # infra/bedrock-variant, which changes this map and its expected-value test together.
+  # Only task_bedrock calls an AWS API; the OpenAI task role stays empty.
   role_policies = {
     exec_openai  = ["execution_base", "execution_secret"]
     exec_bedrock = ["execution_base"]
     task_openai  = []
-    task_bedrock = []
+    task_bedrock = ["task_bedrock"]
   }
 
   role_policy_pairs = merge([
@@ -16,10 +15,12 @@ locals {
   ]...)
 
   template_values = {
-    account_id     = var.account_id
-    repository_arn = var.repository_arn
-    log_group_arn  = var.log_group_arn
-    secret_arn     = aws_secretsmanager_secret.openai.arn
+    account_id                    = var.account_id
+    repository_arn                = var.repository_arn
+    log_group_arn                 = var.log_group_arn
+    secret_arn                    = aws_secretsmanager_secret.openai.arn
+    bedrock_inference_profile_arn = var.bedrock_inference_profile_arn
+    bedrock_foundation_model_arn  = var.bedrock_foundation_model_arn
   }
 }
 

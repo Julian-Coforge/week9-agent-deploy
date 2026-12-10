@@ -27,3 +27,8 @@ variable "openai_base_url" {
   description = "Address the OpenAI task sends its requests to, set as OPENAI_BASE_URL in the container."
   type        = string
 }
+
+variable "bedrock_inference_profile_id" {
+  description = "Inference profile the Bedrock task calls, set as UW_BEDROCK_MODEL_ID in the container. The same one the task role may invoke."
+  type        = string
+}

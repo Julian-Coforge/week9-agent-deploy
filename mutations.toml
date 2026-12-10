@@ -418,8 +418,13 @@ new = '"cohort2-teamjulian-underwriting-openai-api-key"'
 [[mutation]]
 name = "the IAM module names its resources from another prefix"
 file = "infra/terraform/main.tf"
-old = 'prefix         = local.prefix'
-new = 'prefix         = "underwriting"'
+# Anchored on the source line: the endpoints call aligns its prefix line the same way.
+old = '''source = "./modules/iam"
+
+  prefix                        = local.prefix'''
+new = '''source = "./modules/iam"
+
+  prefix                        = "underwriting"'''
 
 [[mutation]]
 name = "the execution roles may write to every log group"
@@ -558,3 +563,64 @@ old = '''    if args.command == PROBE_COMMAND:
         return airgap_probe(out)
 '''
 new = ''
+
+# ---------- Bedrock variant (M6, infra/bedrock-variant) ----------
+[[mutation]]
+name = "the Bedrock task role may call every Bedrock action"
+file = "infra/terraform/modules/iam/policies/task_bedrock.json.tftpl"
+old = '"bedrock:InvokeModel"'
+new = '"bedrock:*"'
+
+[[mutation]]
+name = "the Bedrock task role may invoke any model"
+file = "infra/terraform/modules/iam/policies/task_bedrock.json.tftpl"
+old = '"Resource": ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]'
+new = '"Resource": ["*"]'
+
+[[mutation]]
+name = "the Bedrock roles may invoke every foundation model"
+file = "infra/terraform/main.tf"
+old = '::foundation-model/openai.gpt-6.2-sol"'
+new = '::foundation-model/*"'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint admits calls to any model"
+file = "infra/terraform/modules/endpoints/policies/bedrock_runtime.json.tftpl"
+old = '"Resource": ["${bedrock_inference_profile_arn}", "${bedrock_foundation_model_arn}"]'
+new = '"Resource": ["*"]'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint admits every Bedrock action"
+file = "infra/terraform/modules/endpoints/policies/bedrock_runtime.json.tftpl"
+old = '"bedrock:InvokeModel"'
+new = '"bedrock:*"'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint keeps AWS's full-access default policy"
+file = "infra/terraform/modules/endpoints/main.tf"
+old = '"bedrock-runtime" = "bedrock_runtime"'
+new = '"bedrock-runtime" = null'
+
+[[mutation]]
+name = "the bedrock-runtime endpoint policy names a model other than the task role's"
+file = "infra/terraform/main.tf"
+# Anchored on the line before: the iam call passes the same argument with the same alignment.
+old = '''  endpoint_security_group_id    = module.network.endpoint_security_group_id
+  bedrock_inference_profile_arn = local.bedrock_inference_profile_arn
+  bedrock_foundation_model_arn  = local.bedrock_foundation_model_arn'''
+new = '''  endpoint_security_group_id    = module.network.endpoint_security_group_id
+  bedrock_inference_profile_arn = local.bedrock_inference_profile_arn
+  bedrock_foundation_model_arn  = "*"'''
+
+[[mutation]]
+name = "the Bedrock container is given the OpenAI key"
+file = "infra/terraform/modules/ecs/container_definitions/bedrock.json.tftpl"
+old = '''"command": ["run", "docs/test_input.json"],'''
+new = '''"command": ["run", "docs/test_input.json"],
+    "secrets": [{ "name": "OPENAI_API_KEY", "valueFrom": "${openai_secret_arn}" }],'''
+
+[[mutation]]
+name = "the Bedrock task runs under the execution role that may read the OpenAI key"
+file = "infra/terraform/modules/ecs/main.tf"
+old = 'bedrock = { execution_role = "exec_bedrock"'
+new = 'bedrock = { execution_role = "exec_openai"'
