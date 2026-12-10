@@ -9,8 +9,9 @@
   its application's ID and masked national ID.
 - `baseline/`: one recorded run per backend on the frozen test input. `uw eval` projects each
   backend's cost from its baseline token counts.
-- `results.csv` and `results.md`: written by `uw eval` (M7, WEE-14). Niraj commits the Bedrock
-  leg's results file (M6); it is added here when it lands.
+- `results.csv` and `results.md`: written by `uw eval` (M7, WEE-14).
+- `results_bedrock.csv`: the Bedrock leg (M6), run by Niraj on 2026-12-10 with the same harness
+  functions and columns (below). It is not yet merged into `results.md`.
 
 Harness code lives in `src/underwriting/evaluation/`; this folder holds data and results only.
 Eval runs call paid models, so they are run by hand and never in CI.
@@ -71,3 +72,22 @@ dates of birth, national IDs or postcodes, and tests check that.
   column was added before this run.
 - Three synthetic applications cannot separate two models that both score 1.000. The result
   shows the 3B model is good enough on these inputs, not that it equals GPT-6.2 Sol in general.
+
+## Bedrock leg, 2026-12-10 (Niraj's laptop, 3 repeats)
+
+| Backend | Model | Runs | Escalated | Mean accuracy | Retries | p50 latency (ms) | p95 latency (ms) | Mean cost per run |
+|---|---|---|---|---|---|---|---|---|
+| bedrock | us.openai.gpt-6.2-sol | 9 | 0 | 1.000 | 0 | 1331 | 1759 | $0.002326 |
+
+- Every scored field was right on every run, with no retries. Total spend for the 9 runs: $0.021.
+- Called from the laptop under `cohort2-power` over the public Bedrock endpoint, not from the
+  Fargate task, so the latency is not the VPC endpoint path's. The inputs are the same: the three
+  `input_sha256` values equal those in `results.csv`.
+- `uw eval` does not accept `bedrock` yet (`EVAL_BACKENDS`), and it overwrites `results.csv`. So
+  the leg ran through a one-off driver that calls `load_eval_cases`, `run_eval` and `results_csv`
+  with a `BackendPlan` of 548 input and 123 output tokens (the M6 Fargate run) and the default
+  settings: 3 repeats, 3 attempts, $1 limit. The driver is in the pull request that added this
+  file, not in the repo.
+- Latency was measured on a different machine and network from the Ollama and OpenAI rows above,
+  so compare it with care.
+
