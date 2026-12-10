@@ -14,7 +14,9 @@ import pytest
 from underwriting.evaluation.harness import ResultRow
 from underwriting.evaluation.report import (
     CSV_COLUMNS,
+    merge_results,
     percentile,
+    read_results_csv,
     results_csv,
     results_markdown,
     summarise,
@@ -47,6 +49,9 @@ OLLAMA_ROWS = [
     _row(repeat=1, latency_ms=1000.0),
     _row(repeat=2, latency_ms=3000.0, attempts=2),
     _row(repeat=3, latency_ms=2000.0, correct=8, wrong_fields=()),
+]
+BEDROCK_ROWS = [
+    _row(backend="bedrock", model="us.openai.gpt-6.2-sol", cost_usd=0.002559, wrong_fields=()),
 ]
 OPENAI_ROWS = [
     _row(backend="openai", model="gpt-6.2-sol", cost_usd=0.0025, correct=8, wrong_fields=()),
@@ -177,3 +182,34 @@ def test_results_markdown_shows_backend_accuracy_latency_and_cost() -> None:
     assert table.strip().splitlines()[-1] == (
         "| openai | gpt-6.2-sol | 1 | 0 | 1.000 | 0 | 1000 | 1000 | $0.002500 |"
     )
+
+
+# ---------- reading a results file back (to merge another machine's leg, WEE-14) ----------
+def test_read_results_csv_returns_the_rows_that_were_written() -> None:
+    rows = [*OLLAMA_ROWS, _row(outcome="escalated", attempts=3, error="TransientError")]
+
+    assert read_results_csv(results_csv(rows)) == rows
+
+
+def test_read_results_csv_with_other_columns_raises_value_error() -> None:
+    with pytest.raises(ValueError, match="not an eval results file"):
+        read_results_csv("backend,model\nollama,llama3.2:3b\n")
+
+
+# ---------- merging legs run on different machines ----------
+def test_merge_results_keeps_every_row_of_every_leg_in_order() -> None:
+    merged = merge_results([OLLAMA_ROWS, BEDROCK_ROWS])
+
+    assert [row.backend for row in merged] == ["ollama", "ollama", "ollama", "bedrock"]
+
+
+def test_merge_results_with_another_input_for_the_same_application_raises_value_error() -> None:
+    other_input = [_row(backend="bedrock", input_sha256="different")]
+
+    with pytest.raises(ValueError, match="APP-003 has more than one input_sha256"):
+        merge_results([OLLAMA_ROWS, other_input])
+
+
+def test_merge_results_with_the_same_backend_in_two_legs_raises_value_error() -> None:
+    with pytest.raises(ValueError, match=r"ollama llama3\.2:3b appears in more than one"):
+        merge_results([OLLAMA_ROWS, OLLAMA_ROWS])

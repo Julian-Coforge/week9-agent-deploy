@@ -232,3 +232,78 @@ def test_main_eval_returns_the_command_exit_code() -> None:
 def test_main_eval_rejects_bad_arguments(argv: list[str]) -> None:
     with pytest.raises(SystemExit):
         main(argv, out=io.StringIO(), eval_command=_RecordingEval())
+
+
+# ---------- uw eval-merge: one table from legs run on different machines ----------
+def _write_leg(path: Path, backend: str, model: str) -> Path:
+    """A one-run results file for APP-003 on ``backend``, in the harness's own format."""
+    header = "backend,model,application_id,repeat,input_sha256,outcome,attempts,latency_ms,"
+    header += "input_tokens,output_tokens,cost_usd,correct,total,accuracy,wrong_fields,error"
+    line = f"{backend},{model},APP-003,1,{TEST_INPUT_SHA256},ok,1,1331,548,123,0.002559,8,8,1.000,,"
+    path.write_text(f"{header}\n{line}\n")
+    return path
+
+
+def _merge(tmp_path: Path, *legs: Path) -> tuple[int, str, Path]:
+    out, table = io.StringIO(), tmp_path / "results.md"
+    code = main(["eval-merge", *map(str, legs), "--out", str(table)], out=out)
+    return code, out.getvalue(), table
+
+
+def test_eval_merge_with_external_results_file_includes_bedrock_rows(tmp_path: Path) -> None:
+    own = _write_leg(tmp_path / "results.csv", "openai", "gpt-6.2-sol")
+    bedrock = _write_leg(tmp_path / "results_bedrock.csv", "bedrock", "us.openai.gpt-6.2-sol")
+
+    _, _, table = _merge(tmp_path, own, bedrock)
+
+    assert "| bedrock | us.openai.gpt-6.2-sol | 1 | 0 | 1.000 |" in table.read_text()
+
+
+def test_eval_merge_keeps_the_own_rows_too(tmp_path: Path) -> None:
+    own = _write_leg(tmp_path / "results.csv", "openai", "gpt-6.2-sol")
+    bedrock = _write_leg(tmp_path / "results_bedrock.csv", "bedrock", "us.openai.gpt-6.2-sol")
+
+    _, _, table = _merge(tmp_path, own, bedrock)
+
+    assert "| openai | gpt-6.2-sol | 1 | 0 | 1.000 |" in table.read_text()
+
+
+def test_eval_merge_prints_the_table_it_wrote(tmp_path: Path) -> None:
+    leg = _write_leg(tmp_path / "results.csv", "openai", "gpt-6.2-sol")
+
+    code, printed, table = _merge(tmp_path, leg)
+
+    assert (code, table.read_text() in printed) == (EXIT_OK, True)
+
+
+def test_eval_merge_of_the_committed_legs_covers_all_three_backends(tmp_path: Path) -> None:
+    legs = [REPO_ROOT / "eval" / "results.csv", REPO_ROOT / "eval" / "results_bedrock.csv"]
+
+    _, _, table = _merge(tmp_path, *legs)
+
+    assert [line.split(" | ")[0] for line in table.read_text().splitlines()[2:]] == [
+        "| ollama",
+        "| openai",
+        "| bedrock",
+    ]
+
+
+def test_eval_merge_of_legs_with_different_inputs_exits_permanent_failure(tmp_path: Path) -> None:
+    own = _write_leg(tmp_path / "results.csv", "openai", "gpt-6.2-sol")
+    other = tmp_path / "other.csv"
+    other.write_text(
+        _write_leg(tmp_path / "b.csv", "bedrock", "m").read_text().replace(TEST_INPUT_SHA256, "x")
+    )
+
+    code, printed, table = _merge(tmp_path, own, other)
+
+    assert (code, "merge refused: APP-003" in printed, table.exists()) == (
+        EXIT_PERMANENT_FAILURE,
+        True,
+        False,
+    )
+
+
+def test_main_eval_merge_without_files_is_rejected() -> None:
+    with pytest.raises(SystemExit):
+        main(["eval-merge"], out=io.StringIO())
