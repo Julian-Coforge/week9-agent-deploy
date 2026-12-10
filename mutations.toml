@@ -624,3 +624,52 @@ name = "the Bedrock task runs under the execution role that may read the OpenAI 
 file = "infra/terraform/modules/ecs/main.tf"
 old = 'bedrock = { execution_role = "exec_bedrock"'
 new = 'bedrock = { execution_role = "exec_openai"'
+
+# ---------- eval harness (WEE-14) ----------
+[[mutation]]
+name = "the eval starts even when its projected cost is over the limit"
+file = "src/underwriting/evaluation/harness.py"
+old = 'if projected > settings.max_cost_usd:'
+new = 'if False:'
+
+[[mutation]]
+name = "the eval cost projection ignores retries"
+file = "src/underwriting/evaluation/harness.py"
+old = 'len(cases) * settings.repeats * settings.retry.max_attempts'
+new = 'len(cases) * settings.repeats'
+
+[[mutation]]
+name = "the scorer exact-matches the free-text claim description"
+file = "src/underwriting/evaluation/scorer.py"
+old = 'CLAIM_CHECKED_KEYS = ("year", "amount_usd")'
+new = 'CLAIM_CHECKED_KEYS = ("year", "amount_usd", "description")'
+
+[[mutation]]
+name = "the scorer compares the full national ID, not its last four"
+file = "src/underwriting/evaluation/scorer.py"
+old = 'return _last_four(expected) == _last_four(actual)'
+new = 'return expected == actual'
+
+[[mutation]]
+name = "the scorer ignores fields the expected profile does not have"
+file = "src/underwriting/evaluation/scorer.py"
+old = 'checks += [(field, False) for field in actual if field not in expected]'
+new = 'checks += []'
+
+[[mutation]]
+name = "the scorer ignores a claim the model invented"
+file = "src/underwriting/evaluation/scorer.py"
+old = 'checks += [(f"{CLAIMS_FIELD}[{index}]", False) for index in range(len(expected), len(actual))]'
+new = 'checks += []'
+
+[[mutation]]
+name = "the scorer misses a national ID copied into another field"
+file = "src/underwriting/evaluation/scorer.py"
+old = 'if field != NATIONAL_ID_FIELD and any('
+new = 'if False and any('
+
+[[mutation]]
+name = "the eval runs Bedrock before Niraj's Bedrock results land"
+file = "src/underwriting/cli.py"
+old = 'EVAL_BACKENDS = ("ollama", "openai")'
+new = 'EVAL_BACKENDS = ("bedrock", "ollama", "openai")'
