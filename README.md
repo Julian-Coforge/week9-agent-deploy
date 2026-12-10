@@ -144,8 +144,10 @@ must already exist ([infra/terraform/README.md](infra/terraform/README.md#applyi
 
 The Bedrock variant needs no NAT and no key: it reaches Bedrock through the `bedrock-runtime`
 endpoint and signs with its task role. No Marketplace step is outstanding: a Converse call to
-`us.openai.gpt-6.2-sol` succeeded from `cohort2-power` on 2026-12-08. The task role's first call
-is the first Bedrock run. With Admin, keep the image digest and start it. Read the result as in
+`us.openai.gpt-6.2-sol` succeeded from `cohort2-power` on 2026-12-08, and the task role's first
+call succeeded on Fargate on 2026-12-10 (PLAN.md §4). The image must contain the Bedrock adapter:
+one pushed before 2026-12-09 20:53 UTC does not, so repeat steps 1 to 3 from current `main` and use
+the new digest. With Admin, apply with that digest and start the task. Read the result as in
 step 7; its log streams start with `bedrock/`.
 
 ```bash

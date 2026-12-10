@@ -74,12 +74,12 @@ Why it is built this way:
   as the Bedrock task role and nothing else, both built from the same locals in the root
   `main.tf`. If the role were ever widened by mistake, the endpoint would still refuse any other
   model or action from inside this VPC. The other interface endpoints keep AWS's default policy,
-  because the execution roles already limit what goes through them. Unproven until the first
-  Bedrock task runs: that the two ARNs are enough for a Converse call through the profile.
+  because the execution roles already limit what goes through them. Proven by the first Bedrock
+  task on 2026-12-10: the two ARNs are enough for a Converse call through the profile.
 - **S3 prefix-list egress.** ECR serves image layers from S3, at addresses outside the VPC range.
   The S3 gateway endpoint routes them, and the task's second egress rule allows tcp 443 to the
-  region's AWS-managed S3 prefix list and nowhere else. Unproven until the first Fargate run: that
-  this rule and the gateway are enough for the image pull.
+  region's AWS-managed S3 prefix list and nowhere else. Proven by the first Bedrock task on
+  2026-12-10: this rule and the gateway are enough for the image pull, with no NAT in the VPC.
 - **NAT only for the OpenAI variant.** api.openai.com is on the internet, so that variant needs a
   NAT gateway. Everything internet-facing sits in `modules/nat`, which exists only while
   `enable_openai_variant` is true. The module is given no private-bedrock resource, so it cannot
@@ -90,9 +90,9 @@ Why it is built this way:
 - **Cost.** The interface endpoints cost about $1 a day while they exist, and the NAT gateway with
   its public IP about $1.20 a day (PLAN.md §4). Both are destroyed when no run is planned.
 
-The Bedrock variant's Terraform (M6) is written and checked by the fast tests but not yet
-applied: `bedrock-runtime`, its endpoint policy, the `task_bedrock` policy and the Bedrock task
-definition are first created by the owner's next apply with an image digest.
+The Bedrock variant's Terraform (M6) was applied on 2026-12-10: `bedrock-runtime`, its endpoint
+policy, the `task_bedrock` policy and the Bedrock task definition. One Bedrock task then ran in
+`private-bedrock` with no NAT and stopped with exit code 0 (PLAN.md §4, measured on Fargate in M6).
 
 ## C. Architecture changes between AWS and on-prem
 
