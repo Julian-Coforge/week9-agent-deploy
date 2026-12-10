@@ -24,6 +24,7 @@ from underwriting.agents.intake import intake_agent
 from underwriting.airgap_probe import run_airgap_probe_from_environment
 from underwriting.domain.errors import PermanentError, TransientError
 from underwriting.domain.models import RawApplication
+from underwriting.evaluation.harness import BackendPlan, EvalCase, EvalSettings
 from underwriting.observability.pricing import call_cost_usd
 from underwriting.observability.redaction import (
     PiiRedactionFilter,
@@ -32,7 +33,7 @@ from underwriting.observability.redaction import (
     redact_text,
 )
 from underwriting.observability.usage import UsageRecorder
-from underwriting.ports import LLMClient
+from underwriting.ports import Clock, LLMClient, Sleeper
 
 DEFAULT_BACKEND = "openai"
 # Week 9 default for the OpenAI API backend (PLAN.md D15).
@@ -213,12 +214,45 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+EVAL_BACKENDS: tuple[str, ...] = ()
+
+
+def load_eval_cases(applications_dir: Path, expected_dir: Path) -> list[EvalCase]:
+    raise NotImplementedError
+
+
+def load_backend_plan(backend: str, baseline_dir: Path) -> BackendPlan:
+    raise NotImplementedError
+
+
+def run_eval_command(
+    backends: Sequence[str],
+    settings: EvalSettings,
+    llm_for_backend: Callable[[str], LLMClient],
+    root: Path,
+    out: TextIO,
+    clock: Clock,
+    sleeper: Sleeper,
+) -> int:
+    raise NotImplementedError
+
+
+EvalCommand = Callable[[Sequence[str], EvalSettings, TextIO], int]
+
+
+def run_eval_from_environment(
+    backends: Sequence[str], settings: EvalSettings, out: TextIO
+) -> int:  # pragma: no cover - stub
+    raise NotImplementedError
+
+
 def main(
     argv: Sequence[str] | None = None,
     llm_factory: Callable[[float], LLMClient] = build_llm_from_environment,
     out: TextIO = sys.stdout,
     root_logger: logging.Logger | None = None,
     airgap_probe: Callable[[TextIO], int] = run_airgap_probe_from_environment,
+    eval_command: EvalCommand = run_eval_from_environment,
 ) -> int:
     """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes.
 
