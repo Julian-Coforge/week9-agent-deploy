@@ -64,8 +64,15 @@ uw eval --backend ollama --repeats 1      # free: Ollama only
 profile against `eval/expected/`, and writes `eval/results.csv` and `eval/results.md` (see
 [eval/README.md](eval/README.md)). The `openai` backend is paid: about $0.02 for 9 runs. Before
 any call, the eval works out the worst case (every run using all 3 attempts) and stops if that
-is over `--max-cost-usd`. Bedrock is not an eval backend yet: its results come from Niraj's M6
-run.
+is over `--max-cost-usd`. Bedrock is not a `uw eval` backend: its leg ran on Niraj's machine and
+is committed as `eval/results_bedrock.csv`. To put every leg in one table (free, no model calls):
+
+```bash
+uw eval-merge eval/results.csv eval/results_bedrock.csv   # writes eval/results.md
+```
+
+It refuses legs that ran a different input file for the same application, or the same backend
+twice.
 
 ## Running the intake image
 

@@ -9,9 +9,11 @@
   its application's ID and masked national ID.
 - `baseline/`: one recorded run per backend on the frozen test input. `uw eval` projects each
   backend's cost from its baseline token counts.
-- `results.csv` and `results.md`: written by `uw eval` (M7, WEE-14).
+- `results.csv`: written by `uw eval` (M7, WEE-14), the Ollama and OpenAI legs run on Julian's Mac.
 - `results_bedrock.csv`: the Bedrock leg (M6), run by Niraj on 2026-12-10 with the same harness
-  functions and columns (below). It is not yet merged into `results.md`.
+  functions and columns (below).
+- `results.md`: one table for all three backends, written by
+  `uw eval-merge eval/results.csv eval/results_bedrock.csv`.
 
 Harness code lives in `src/underwriting/evaluation/`; this folder holds data and results only.
 Eval runs call paid models, so they are run by hand and never in CI.
@@ -29,6 +31,11 @@ Eval runs call paid models, so they are run by hand and never in CI.
    and cost from the price table.
 5. It writes `results.csv` (one line per run) and `results.md` (one line per backend and model)
    and prints the table.
+
+`uw eval` overwrites `results.csv` and `results.md` with this machine's legs only. After a run,
+`uw eval-merge eval/results.csv eval/results_bedrock.csv` rebuilds the combined `results.md`. The
+merge refuses legs whose `input_sha256` differs for the same application, so every backend in
+the table ran on byte-identical input, and it refuses a backend that appears in two legs.
 
 ## Scoring
 
@@ -73,6 +80,17 @@ dates of birth, national IDs or postcodes, and tests check that.
 - Three synthetic applications cannot separate two models that both score 1.000. The result
   shows the 3B model is good enough on these inputs, not that it equals GPT-6.2 Sol in general.
 
+## All three backends, 2026-12-10 (`results.md`)
+
+| Backend | Model | Runs | Escalated | Mean accuracy | Retries | p50 latency (ms) | p95 latency (ms) | Mean cost per run |
+|---|---|---|---|---|---|---|---|---|
+| ollama | llama3.2:3b | 9 | 0 | 1.000 | 0 | 2665 | 4601 | $0.000000 |
+| openai | gpt-6.2-sol | 9 | 0 | 1.000 | 0 | 1912 | 2575 | $0.002152 |
+| bedrock | us.openai.gpt-6.2-sol | 9 | 0 | 1.000 | 0 | 1331 | 1759 | $0.002326 |
+
+The Ollama and OpenAI legs ran on Julian's Mac, the Bedrock leg on Niraj's laptop, so latencies
+come from different machines and networks.
+
 ## Bedrock leg, 2026-12-10 (Niraj's laptop, 3 repeats)
 
 | Backend | Model | Runs | Escalated | Mean accuracy | Retries | p50 latency (ms) | p95 latency (ms) | Mean cost per run |
@@ -83,7 +101,7 @@ dates of birth, national IDs or postcodes, and tests check that.
 - Called from the laptop under `cohort2-power` over the public Bedrock endpoint, not from the
   Fargate task, so the latency is not the VPC endpoint path's. The inputs are the same: the three
   `input_sha256` values equal those in `results.csv`.
-- `uw eval` does not accept `bedrock` yet (`EVAL_BACKENDS`), and it overwrites `results.csv`. So
+- `uw eval` does not accept `bedrock` (`EVAL_BACKENDS`), and it overwrites `results.csv`. So
   the leg ran through a one-off driver that calls `load_eval_cases`, `run_eval` and `results_csv`
   with a `BackendPlan` of 548 input and 123 output tokens (the M6 Fargate run) and the default
   settings: 3 repeats, 3 attempts, $1 limit. The driver is in the pull request that added this

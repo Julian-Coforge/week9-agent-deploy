@@ -112,25 +112,34 @@ _TODO M8._
 
 ### Comparison: cost, complexity, quality (Julian drafts from the eval)
 
-_Draft from the M7 eval, 2026-12-10. The Bedrock leg is added when Niraj's M6 results land._
+_Draft from the M7 eval, 2026-12-10._
 
-**Quality.** `uw eval` ran the intake agent 3 times on each of the 3 sample applications per
+**Quality.** The eval ran the intake agent 3 times on each of the 3 sample applications per
 backend and scored every profile against the hand-labelled answer key in `eval/expected/`
-(scoring rules in `eval/README.md`). Both backends scored 1.000 on all 9 runs, with no retries
-and no failed runs.
+(scoring rules in `eval/README.md`). All three backends scored 1.000 on all 9 runs, with no
+retries and no failed runs. The merged table is `eval/results.md`; every leg ran on the same
+three input files (same `input_sha256`).
 
 | Backend | Model | Runs | Mean accuracy | Retries | p50 latency | p95 latency | Cost per run |
 |---|---|---|---|---|---|---|---|
 | OpenAI API (Azure Foundry) | GPT-6.2 Sol | 9 | 1.000 | 0 | 1.9 s | 2.6 s | $0.0022 |
+| Bedrock (`us.` inference profile) | GPT-6.2 Sol | 9 | 1.000 | 0 | 1.3 s | 1.8 s | $0.0023 |
 | Ollama, on-prem | llama3.2:3b | 9 | 1.000 | 0 | 2.7 s | 4.6 s (first run, model load) | $0 per token |
 
-On these three applications the 3B model extracts the profile as well as GPT-6.2 Sol. Three
+The OpenAI and Ollama legs ran on Julian's Mac; the Bedrock leg ran on Niraj's laptop over the
+public Bedrock endpoint, not from Fargate through the VPC endpoint. So the latencies come from
+different machines and networks and show only rough size.
+
+The API and Bedrock rows are the same model with the same prompt, so they differ only in the
+hosting path: same accuracy, and Bedrock costs about 8% more per run here because of the 10%
+inference-profile premium. On these three applications the 3B model extracts the profile as
+well as GPT-6.2 Sol. Three
 synthetic applications cannot show a difference between two models that both get everything
 right, so this says the small model is good enough for this input, not that the models are
 equal. Harder inputs (long, handwritten-style or contradictory applications) are not tested.
 
-**Cost.** GPT-6.2 Sol cost $0.0022 per application on the API, so 10,000 applications a month
-is about $22 in tokens. Ollama has no per-token charge, but the client pays for the hardware,
+**Cost.** GPT-6.2 Sol cost $0.0022 per application on the API and $0.0023 on Bedrock, so
+10,000 applications a month is about $22 or $23 in tokens. Ollama has no per-token charge, but the client pays for the hardware,
 power and the people who run it; for a small volume that is far more than the token bill, and
 the case for on-prem is control of the data, not price.
 
@@ -138,6 +147,10 @@ the case for on-prem is control of the data, not price.
 - *OpenAI API on AWS:* the key lives in Secrets Manager and is injected at start-up; the task
   needs outbound internet (a NAT gateway) to reach the API; the model is someone else's to run
   and update.
+- *Bedrock on AWS:* no key and no NAT: the task role signs the call and it goes through the
+  `bedrock-runtime` VPC endpoint, whose policy allows only the two GPT-6.2 Sol ARNs. The data
+  stays inside AWS, but it costs about 10% more per token and needs the inference-profile ARNs
+  kept in step with where AWS routes the profile (PLAN.md §9).
 - *Ollama on-prem:* no key and no egress, but the client stages the model and both images by
   hand (`make airgap-stage`), runs the model server on an internal-only network, and owns
   model updates, capacity and monitoring. The air-gap proof (section D) shows the container
