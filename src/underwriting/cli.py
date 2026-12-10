@@ -5,6 +5,7 @@ Usage:
     uw run --step intake --request-timeout 0.001 <file>   (a real SDK timeout, transient exit)
     uw probe-airgap                                        (inside the air-gapped container)
     uw eval --backend openai --backend ollama --repeats 3  (scores every app, WEE-14)
+    uw eval-merge eval/results.csv eval/results_bedrock.csv (one table from every leg)
 
 Week 9 deploys the intake agent only, so this is the Week 8 CLI cut down to its intake
 path (WEE-5). ``build_llm`` picks the backend from ``UW_LLM_BACKEND`` and the model from
@@ -33,7 +34,13 @@ from underwriting.evaluation.harness import (
     EvalSettings,
     run_eval,
 )
-from underwriting.evaluation.report import results_csv, results_markdown, summarise
+from underwriting.evaluation.report import (
+    merge_results,
+    read_results_csv,
+    results_csv,
+    results_markdown,
+    summarise,
+)
 from underwriting.observability.pricing import call_cost_usd
 from underwriting.observability.redaction import (
     PiiRedactionFilter,
@@ -53,6 +60,7 @@ REQUEST_TIMEOUT_SECONDS = 60.0
 LOG_HANDLER_NAME = "uw-stdout"
 PROBE_COMMAND = "probe-airgap"
 EVAL_COMMAND = "eval"
+MERGE_COMMAND = "eval-merge"
 
 # Backends ``uw eval`` runs. Bedrock joins once Niraj's Bedrock results file lands (WEE-13).
 EVAL_BACKENDS = ("ollama", "openai")
@@ -255,6 +263,24 @@ def run_eval_command(
     return EXIT_OK
 
 
+def run_merge_command(legs: Sequence[Path], table_path: Path, out: TextIO) -> int:
+    """Write one Markdown table from results files run on different machines (WEE-14).
+
+    ``uw eval`` writes this machine's legs; the Bedrock leg arrives as Niraj's own file. Legs
+    with different inputs for the same application, or the same backend twice, are refused.
+    """
+    try:
+        rows = merge_results([read_results_csv(path.read_text()) for path in legs])
+    except ValueError as error:
+        print(f"merge refused: {error}", file=out)
+        return EXIT_PERMANENT_FAILURE
+    table = results_markdown(summarise(rows))
+    table_path.write_text(table)
+    print(table, file=out)
+    print(f"wrote {table_path}", file=out)
+    return EXIT_OK
+
+
 EvalCommand = Callable[[Sequence[str], EvalSettings, TextIO], int]
 """Runs ``uw eval`` for ``(backends, settings, out)``; tests pass a recording fake."""
 
@@ -352,6 +378,16 @@ def _parser() -> argparse.ArgumentParser:
         help="refuse to start if the worst-case cost is over this many dollars "
         f"(default {DEFAULT_MAX_COST_USD:.0f})",
     )
+    merge = commands.add_parser(
+        MERGE_COMMAND, help="one results table from eval legs run on different machines (free)"
+    )
+    merge.add_argument("legs", type=Path, nargs="+", help="results CSV files, own leg first")
+    merge.add_argument(
+        "--out",
+        type=Path,
+        default=RESULTS_MARKDOWN,
+        help=f"where to write the table (default {RESULTS_MARKDOWN})",
+    )
     return parser
 
 
@@ -374,6 +410,8 @@ def main(
     args = _parser().parse_args(argv)
     if args.command == PROBE_COMMAND:
         return airgap_probe(out)
+    if args.command == MERGE_COMMAND:
+        return run_merge_command(args.legs, args.out, out)
     if args.command == EVAL_COMMAND:
         settings = EvalSettings(repeats=args.repeats, max_cost_usd=args.max_cost_usd)
         return eval_command(args.backend or list(EVAL_BACKENDS), settings, out)

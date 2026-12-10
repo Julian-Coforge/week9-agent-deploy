@@ -679,3 +679,23 @@ name = "the eval records a failed run's error message, which can hold PII"
 file = "src/underwriting/evaluation/harness.py"
 old = 'error = type(escalated.__cause__).__name__'
 new = 'error = str(escalated.__cause__)'
+
+[[mutation]]
+name = "eval-merge accepts legs that ran different inputs for the same application"
+file = "src/underwriting/evaluation/report.py"
+old = 'if len(hashes) > 1:'
+new = 'if False:'
+
+[[mutation]]
+name = "eval-merge counts a backend twice when two legs both ran it"
+file = "src/underwriting/evaluation/report.py"
+old = '''        if repeated:
+            backend, model = repeated[0]'''
+new = '''        if False:
+            backend, model = repeated[0]'''
+
+[[mutation]]
+name = "eval-merge reads a file that is not an eval results file"
+file = "src/underwriting/evaluation/report.py"
+old = 'if tuple(reader.fieldnames or ()) != CSV_COLUMNS:'
+new = 'if False:'

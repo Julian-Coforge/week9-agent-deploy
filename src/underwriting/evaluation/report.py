@@ -88,11 +88,59 @@ def results_csv(rows: Sequence[ResultRow]) -> str:
 
 
 def read_results_csv(text: str) -> list[ResultRow]:
-    raise NotImplementedError
+    """Rows from a file ``results_csv`` wrote, on this machine or another (WEE-14).
+
+    The Bedrock leg runs on Niraj's machine and arrives as its own file. Accuracy is not read
+    back: it is derived from ``correct`` and ``total``.
+    """
+    reader = csv.DictReader(io.StringIO(text))
+    if tuple(reader.fieldnames or ()) != CSV_COLUMNS:
+        raise ValueError("not an eval results file: the columns differ from CSV_COLUMNS")
+    return [
+        ResultRow(
+            backend=line["backend"],
+            model=line["model"],
+            application_id=line["application_id"],
+            repeat=int(line["repeat"]),
+            input_sha256=line["input_sha256"],
+            outcome=line["outcome"],
+            attempts=int(line["attempts"]),
+            latency_ms=float(line["latency_ms"]),
+            input_tokens=int(line["input_tokens"]),
+            output_tokens=int(line["output_tokens"]),
+            cost_usd=float(line["cost_usd"]),
+            correct=int(line["correct"]),
+            total=int(line["total"]),
+            wrong_fields=tuple(field for field in line["wrong_fields"].split(";") if field),
+            error=line["error"],
+        )
+        for line in reader
+    ]
 
 
 def merge_results(legs: Sequence[Sequence[ResultRow]]) -> list[ResultRow]:
-    raise NotImplementedError
+    """One list from eval legs run separately, in the order given.
+
+    Refuses legs that ran different input files for the same application, so the merged
+    table compares backends on byte-identical input. Refuses a backend and model that appear
+    in two legs, which would count its runs twice.
+    """
+    rows = [row for leg in legs for row in leg]
+    inputs: dict[str, set[str]] = {}
+    for row in rows:
+        inputs.setdefault(row.application_id, set()).add(row.input_sha256)
+    for application_id, hashes in inputs.items():
+        if len(hashes) > 1:
+            raise ValueError(f"{application_id} has more than one input_sha256 across the legs")
+    seen: set[tuple[str, str]] = set()
+    for leg in legs:
+        keys = {(row.backend, row.model) for row in leg}
+        repeated = sorted(keys & seen)
+        if repeated:
+            backend, model = repeated[0]
+            raise ValueError(f"{backend} {model} appears in more than one leg")
+        seen |= keys
+    return rows
 
 
 def summarise(rows: Sequence[ResultRow]) -> list[BackendSummary]:
