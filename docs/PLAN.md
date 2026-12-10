@@ -636,31 +636,31 @@ Before export, check every screenshot for keys, account IDs you would rather mas
 - [x] **IAM role scoped to least privilege**, with a justification for each permission (20)
 - [x] **AWS deployment via ECR + ECS/Fargate** runs under that IAM role (15)
 - [x] **Networking is deliberate and documented**: subnet choice and security group rules (15)
-- [ ] **Ollama on-prem deployment** runs and produces reasonable output (15)
-- [ ] **Docs explain the architectural differences** between the two deployments, air-gap considerations, and why clients need on-prem (15)
-- [ ] **Comparison of cost, complexity and output quality**, with a recommendation for a strict data-residency client vs one without (10)
-- [ ] **Both deployments confirmed on the same test input** (10)
+- [x] **Ollama on-prem deployment** runs and produces reasonable output (15)
+- [x] **Docs explain the architectural differences** between the two deployments, air-gap considerations, and why clients need on-prem (15)
+- [x] **Comparison of cost, complexity and output quality**, with a recommendation for a strict data-residency client vs one without (10)
+- [x] **Both deployments confirmed on the same test input** (10)
 
 ## Extended scope checklist
 
 - [x] 1. `BedrockLLM` backend; task role with `bedrock:InvokeModel` on the inference profile and its us-east-1 model ARN; VPC endpoints, no NAT on that path
-- [ ] 2. Eval harness: 3 apps × all backends; field accuracy, retries, latency, cost
-- [ ] 3. Air-gap proof: agent container on an internal Docker network, reaching only Ollama
-- [ ] 4. IaC for IAM, VPC, SG, ECR, task definitions, with teardown
+- [x] 2. Eval harness: 3 apps × all backends; field accuracy, retries, latency, cost
+- [x] 3. Air-gap proof: agent container on an internal Docker network, reaching only Ollama
+- [ ] 4. IaC for IAM, VPC, SG, ECR, task definitions, with teardown (written and applied; ticked once Niraj has run `terraform destroy` and the Billing console shows nothing left running, WEE-15)
 - [x] 5. PII redaction (national IDs) before logs reach CloudWatch
-- [ ] 6. GitHub Actions CI: lint, types, pytest, image build
+- [x] 6. GitHub Actions CI: lint, types, pytest, image build
 
 ## Deliverable checklist
 
-Single PDF, screenshots in this order:
+Single PDF, screenshots in this order: built from `docs/report/main.tex` (`make report`), deliverables 7 and 8 from `docs/DEPLOYMENT.md`.
 
-- [ ] 1. IAM role and policy
-- [ ] 2. Terminal output of build, push and deploy to ECS/Fargate
-- [ ] 3. AWS run output for the test input
-- [ ] 4. Networking config (subnets, security groups)
-- [ ] 5. Ollama setup and the modified agent code calling it
+- [x] 1. IAM role and policy
+- [x] 2. Terminal output of build, push and deploy to ECS/Fargate
+- [x] 3. AWS run output for the test input
+- [x] 4. Networking config (subnets, security groups)
+- [x] 5. Ollama setup and the modified agent code calling it
   - [x] Ollama + `llama3.2:3b` installed and verified
-  - [ ] Modified agent code calling Ollama
-- [ ] 6. On-prem run output for the same test input
-- [ ] 7. Full deployment, networking and access-control doc
-- [ ] 8. Comparison and recommendation
+  - [x] Modified agent code calling Ollama
+- [x] 6. On-prem run output for the same test input
+- [x] 7. Full deployment, networking and access-control doc
+- [x] 8. Comparison and recommendation

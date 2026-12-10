@@ -1,0 +1,347 @@
+% Week 9 lab report: the intake agent deployed to AWS and to a simulated on-prem environment.
+%
+% Deliverables 1 to 8 follow the lab brief's order. Each section carries a deliverable label,
+% and tests/unit/test_report.py checks the order, the images and the code listings.
+% Deliverables 7 and 8 are docs/DEPLOYMENT.md, which `make report` converts with pandoc and
+% splits at section E into build/deployment-a-d.tex and build/deployment-e.tex.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{calc}
+\usepackage{fancyvrb}
+\usepackage{upquote}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+% pandoc emits these in its converted fragments.
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\providecommand{\passthrough}[1]{#1}
+% Long ARNs and paths in inline code must wrap, or they run off the page.
+\setlength{\emergencystretch}{3em}
+
+\definecolor{codebg}{gray}{0.96}
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  stringstyle=\color{red!50!black},
+  backgroundcolor=\color{codebg},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  frame=single,
+  rulecolor=\color{gray!50},
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  % Listing paths are relative to the repository root, like the tests that check them.
+  inputpath=../..,
+}
+
+% Terminal transcripts: no line numbers, no syntax colours, small enough for long lines.
+\lstdefinestyle{terminal}{
+  language={},
+  basicstyle=\ttfamily\scriptsize,
+  numbers=none,
+  backgroundcolor=\color{gray!8},
+  keywordstyle={},
+  stringstyle={},
+  commentstyle={},
+}
+
+\graphicspath{{figures/}}
+\newcommand{\shot}[2]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=0.42\textheight,keepaspectratio]{#1}
+    \caption{#2}
+  \end{figure}%
+}
+
+\title{Week 9 Lab: Deploying the Intake Agent to AWS\\and a Simulated Air-Gapped On-Prem Environment}
+\author{Julian Marchington and Niraj Pankhania}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\noindent One agent from the Week 8 underwriting pipeline, the intake agent, runs three ways
+behind one \texttt{LLMClient} port. On AWS it runs as a one-off ECS Fargate task, calling
+GPT-6.2 Sol either through the OpenAI API (Azure Foundry) or through Amazon Bedrock. On-prem
+it runs as a container on an internal Docker network that reaches only a local Ollama server
+with \texttt{llama3.2:3b}. Every run uses the same test input, \texttt{docs/test\_input.json}
+(application APP-003, \texttt{input\_sha256 c78972ce\ldots}). Account IDs are masked in every
+screenshot.
+
+\tableofcontents
+\clearpage
+
+% ---------------------------------------------------------------------------------------------
+\section{IAM role and its scoped policies}\label{deliverable:1}
+
+Four roles, all under the \texttt{cohort2-teamjulian-underwriting-} prefix: an execution role
+and a task role for each AWS variant. Every permission is an inline policy scoped to one
+resource ARN. Section~A of the deployment document (deliverable~7) justifies each permission.
+
+\shot{01a-iam-roles.png}{The four roles, all trusted only by \texttt{ecs-tasks}.}
+\shot{01b-exec-openai-policies.png}{\texttt{exec-openai}: two inline policies, no AWS managed policy.}
+\shot{01c-exec-policy-json.png}{\texttt{execution-base}: ECR pull and log writes on the one
+repository and the one log group. \texttt{execution-secret}: \texttt{GetSecretValue} on the one
+secret.}
+\shot{01d-exec-openai-trust.png}{Trust policy on every role: \texttt{ecs-tasks.amazonaws.com},
+with an \texttt{aws:SourceAccount} condition.}
+\shot{01e-task-openai-no-policies.png}{\texttt{task-openai} has no permissions: the application
+calls no AWS API in the OpenAI variant.}
+\shot{01f-exec-bedrock.png}{\texttt{exec-bedrock}: \texttt{execution-base} only, so the Bedrock
+task cannot read the OpenAI key.}
+\shot{01g-task-bedrock-policy.png}{\texttt{task-bedrock}: one inline policy allowing
+\texttt{bedrock:InvokeModel} only. Its resources are the GPT-6.2 Sol inference-profile ARN and
+foundation-model ARN in us-east-1 (deliverable~7, section~A).}
+
+% ---------------------------------------------------------------------------------------------
+\section{Build, push and deploy to ECS Fargate under that role}\label{deliverable:2}
+
+The image is built for arm64, pushed to ECR under an immutable tag, and run as a one-off
+Fargate task whose task definition names the image by digest and names its own pair of roles.
+
+\subsection*{Terminal: build, push, apply, run and verify (Bedrock variant, 2026-12-10)}
+
+Niraj's terminal for the Bedrock release, run from a clean worktree at commit \texttt{404e23c}.
+The build is fully cached, because this image was first built for the M6 run, so the push
+finds every layer already in ECR and returns the same digest. Terraform reports no changes,
+because the task definition already names that digest. \texttt{describe-tasks} shows the task
+stopped with exit code 0, and \texttt{describe-task-definition} shows the two Bedrock roles. The
+account ID is masked as \texttt{<ACCOUNT\_ID>}, and \texttt{...} marks output Niraj trimmed.
+
+\begin{lstlisting}[style=terminal]
+$ git worktree add --detach "$WT" 404e23c && cd "$WT"
+$ docker buildx build --platform linux/arm64 --load --progress=plain -t week9-intake:release .
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.0s
+#2 [internal] load metadata for docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#2 DONE 0.3s
+#4 [1/8] FROM docker.io/library/python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+#4 DONE 0.0s
+#6 [2/8] RUN useradd --system --no-create-home uw
+#6 CACHED
+#9 [3/8] WORKDIR /app
+#9 CACHED
+#7 [4/8] COPY pyproject.toml README.md ./
+#7 CACHED
+#11 [5/8] COPY src/ src/
+#11 CACHED
+#8 [6/8] RUN pip install --no-cache-dir --root-user-action=ignore .
+#8 CACHED
+#10 [7/8] COPY data/applications/ data/applications/
+#10 CACHED
+#12 [8/8] COPY docs/test_input.json docs/test_input.json
+#12 CACHED
+#13 exporting to image
+#13 exporting layers done
+#13 exporting manifest sha256:2d04a11d985548dfd106d061c3f003f46eda5c4ea66af08fde33c54463a0679a done
+#13 exporting config sha256:e11a0491b445da403e56c46e14c9da70fde47c6652050a7d9128e9c939d01f36 done
+#13 exporting attestation manifest sha256:4e7a851c185ba8be8a11da248184b7c98b754c57c3e1807fd3e4e3069ab49d16 done
+#13 exporting manifest list sha256:e54cb9734b485c4e371d7432006cc9fa94859ae381121c1e1e7594dd0a723df3 done
+#13 naming to docker.io/library/week9-intake:release done
+#13 DONE 0.0s
+
+$ repo="$(terraform -chdir=infra/terraform output -raw repository_url)"; tag=404e23c
+$ aws ecr get-login-password --profile cohort2-power --region us-east-1 \
+    | docker login --username AWS --password-stdin "${repo%%/*}"
+Login Succeeded
+$ docker push "$repo:$tag"
+The push refers to repository [<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/cohort2-teamjulian-underwriting]
+132e1c0a9282: Already exists
+44136fa355b3: Already exists
+45f35e7f1712: Layer already exists
+48fb00926fe4: Layer already exists
+b60c962c6b42: Layer already exists
+291ea9bb7d64: Layer already exists
+442787deaf00: Layer already exists
+440e104a19d8: Layer already exists
+46a35fe74c03: Layer already exists
+0ae20649432c: Layer already exists
+3107dca48a17: Layer already exists
+c827c18cfacc: Layer already exists
+84f1602b854c: Layer already exists
+404e23c: digest: sha256:493339a400e2aa7b6b49a071aa24c9e0cdfcb7464dc9ba8449e378667023272b size: 856
+
+$ AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform plan -out="$PLAN" \
+    -var image_digest=sha256:493339a400e2aa7b6b49a071aa24c9e0cdfcb7464dc9ba8449e378667023272b
+...
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+$ AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply "$PLAN"
+
+Apply complete! Resources: 0 added, 0 changed, 0 destroyed.
+
+$ scripts/aws_run_task.sh bedrock cohort2-admin
+aws ecs run-task --profile cohort2-admin --region us-east-1 --cluster cohort2-teamjulian-underwriting --task-definition arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task-definition/cohort2-teamjulian-underwriting-bedrock:1 --launch-type FARGATE --network-configuration '{"awsvpcConfiguration":{"subnets":["subnet-08473e589c47509af"],"securityGroups":["sg-08402e951bd3586bf"],"assignPublicIp":"DISABLED"}}'
+{
+    "tasks": [
+        {
+            ...
+            "containers": [
+                {
+                    "name": "intake",
+                    "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/cohort2-teamjulian-underwriting@sha256:493339a400e2aa7b6b49a071aa24c9e0cdfcb7464dc9ba8449e378667023272b",
+                    "lastStatus": "PENDING",
+                    ...
+                }
+            ],
+            "createdAt": "2026-12-10T14:41:41.354000-05:00",
+            "desiredStatus": "RUNNING",
+            "lastStatus": "PROVISIONING",
+            "launchType": "FARGATE",
+            "platformVersion": "1.4.0",
+            "taskArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task/cohort2-teamjulian-underwriting/897c3dbcb67a48f48fd129c2898178e1",
+            "taskDefinitionArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task-definition/cohort2-teamjulian-underwriting-bedrock:1",
+            ...
+        }
+    ],
+    "failures": []
+}
+
+$ aws ecs wait tasks-stopped --profile cohort2-power --region us-east-1 \
+    --cluster cohort2-teamjulian-underwriting --tasks "$task_arn"
+$ aws ecs describe-tasks --profile cohort2-power --region us-east-1 \
+    --cluster cohort2-teamjulian-underwriting --tasks "$task_arn" \
+    --query 'tasks[0].{taskDefinitionArn:taskDefinitionArn,lastStatus:lastStatus,exitCode:containers[0].exitCode,stopCode:stopCode,stoppedReason:stoppedReason,image:containers[0].image}'
+{
+    "taskDefinitionArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task-definition/cohort2-teamjulian-underwriting-bedrock:1",
+    "lastStatus": "STOPPED",
+    "exitCode": 0,
+    "stopCode": "EssentialContainerExited",
+    "stoppedReason": "Essential container in task exited",
+    "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/cohort2-teamjulian-underwriting@sha256:493339a400e2aa7b6b49a071aa24c9e0cdfcb7464dc9ba8449e378667023272b"
+}
+$ aws ecs describe-task-definition --profile cohort2-power --region us-east-1 \
+    --task-definition cohort2-teamjulian-underwriting-bedrock:1 \
+    --query 'taskDefinition.{taskRoleArn:taskRoleArn,executionRoleArn:executionRoleArn}'
+{
+    "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/cohort2-teamjulian-underwriting-task-bedrock",
+    "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/cohort2-teamjulian-underwriting-exec-bedrock"
+}
+\end{lstlisting}
+
+\subsection*{Console: the OpenAI-variant task under its roles}
+
+\shot{02a-ecs-task-overview.png}{The OpenAI-variant task, revision 1, stopped after its run.}
+\shot{02b-ecs-container.png}{The \texttt{intake} container exited with code 0, pulled by digest.}
+\shot{02c-ecs-task-roles-network.png}{The task ran with \texttt{task-openai} as task role and
+\texttt{exec-openai} as execution role, on ARM64, in a private subnet with no public IP.}
+
+% ---------------------------------------------------------------------------------------------
+\section{AWS deployment output for the test input}\label{deliverable:3}
+
+\shot{03a-openai-log-stream.png}{CloudWatch log stream of the OpenAI-variant run on APP-003.
+Every field on the redaction list prints as \texttt{[REDACTED]}. The Foundry host name is masked.}
+
+\shot{03b-bedrock-log-stream.png}{CloudWatch log stream of the Bedrock-variant run on APP-003.
+The first line is \texttt{input\_sha256 c78972ce\ldots}, the same as the on-prem run in
+deliverable~6. The profile matches the expected one, with personal fields redacted.}
+
+\paragraph{Bedrock variant, rerun from the terminal.} The Bedrock task from deliverable~2's
+terminal wrote this to its own stream. Its first line is the same \texttt{input\_sha256} as the on-prem run in
+deliverable~6, which proves both deployments processed the same file. Niraj trimmed the
+profile lines (\texttt{...}). The full stream from the first Bedrock run is in section~C of the
+deployment document.
+
+\begin{lstlisting}[style=terminal]
+$ aws logs tail /cohort2-teamjulian-underwriting/intake --profile cohort2-power --region us-east-1 --since 15m
+2026-12-10T19:42:04.288000+00:00 bedrock/intake/897c3dbcb67a48f48fd129c2898178e1 input_sha256 c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f
+2026-12-10T19:42:04.288000+00:00 bedrock/intake/897c3dbcb67a48f48fd129c2898178e1 intake_agent  APP-003
+...
+2026-12-10T19:42:04.288000+00:00 bedrock/intake/897c3dbcb67a48f48fd129c2898178e1 model us.openai.gpt-6.2-sol  tokens in 548 out 123 total 671  cost $0.002559
+\end{lstlisting}
+
+% ---------------------------------------------------------------------------------------------
+\section{Networking configuration}\label{deliverable:4}
+
+The Bedrock task runs in the \texttt{private-bedrock} subnet, which has no route to the
+internet. It reaches Bedrock, ECR, CloudWatch Logs and S3 only through VPC endpoints. Section~B
+of the deployment document (deliverable~7) gives the reasoning for each rule.
+
+\shot{04b-route-table-private-bedrock.png}{Route table of \texttt{private-bedrock}: the local
+route and the S3 prefix list to the S3 gateway endpoint. No \texttt{0.0.0.0/0} route, so no
+path to the internet.}
+\shot{04d-sg-bedrock-task-inbound.png}{Security group \texttt{bedrock-task}, inbound: no rules.
+Nothing can open a connection to the task.}
+\shot{04c-sg-bedrock-task-outbound.png}{Security group \texttt{bedrock-task}, outbound: HTTPS
+to the \texttt{endpoint} security group and to the S3 prefix list \texttt{pl-63a5400a}, and
+nowhere else.}
+\shot{04e-sg-endpoint-inbound.png}{Security group \texttt{endpoint}, inbound: HTTPS from the
+\texttt{bedrock-task} group only.}
+\shot{04f-sg-endpoint-outbound.png}{Security group \texttt{endpoint}, outbound: no rules.}
+\shot{04g-vpc-endpoints.png}{The five VPC endpoints: the S3 gateway and interface endpoints for
+CloudWatch Logs, ECR API, ECR Docker and Bedrock Runtime, all available, with private DNS on
+for \texttt{bedrock-runtime}.}
+\shot{04a-route-table-private-openai.png}{For comparison, the route table of
+\texttt{private-openai} while the OpenAI variant existed: a default route to the NAT gateway.
+This subnet, the NAT gateway and the internet gateway were destroyed after the OpenAI run.}
+
+% ---------------------------------------------------------------------------------------------
+\section{Ollama setup and the agent code that calls it}\label{deliverable:5}
+
+\shot{05a-ollama-pull.png}{Native install: \texttt{ollama pull llama3.2:3b} and a test chat
+call on \texttt{localhost:11434}.}
+\shot{05b-ollama-list.png}{The model available locally.}
+\shot{05c-airgap-up.png}{\texttt{make airgap-up}: both images loaded from tarballs, the
+\texttt{uw-airgap} network created with \texttt{--internal}, and the model served from a
+pre-staged volume. \texttt{Internal: true} means the network has no route out.}
+
+\subsection*{Modified agent code}
+
+The agent itself did not change. A new adapter, \texttt{OllamaLLM}, implements the same
+\texttt{LLMClient} port as the OpenAI and Bedrock adapters, and \texttt{cli.build\_llm} picks
+it when \texttt{UW\_LLM\_BACKEND=ollama}. The adapter uses only the standard library, so the
+air-gapped image needs no extra package.
+
+\paragraph{The request the adapter sends to Ollama}
+(\texttt{src/underwriting/adapters/ollama\_llm.py})
+\lstinputlisting[firstline=55,lastline=81,firstnumber=55]{src/underwriting/adapters/ollama_llm.py}
+
+\paragraph{Turning Ollama's reply into the port's response}
+\lstinputlisting[firstline=103,lastline=120,firstnumber=103]{src/underwriting/adapters/ollama_llm.py}
+
+\paragraph{Selecting the backend} (\texttt{src/underwriting/cli.py})
+\lstinputlisting[firstline=151,lastline=159,firstnumber=151]{src/underwriting/cli.py}
+\lstinputlisting[firstline=176,lastline=180,firstnumber=176]{src/underwriting/cli.py}
+
+% ---------------------------------------------------------------------------------------------
+\section{On-prem deployment output for the same test input}\label{deliverable:6}
+
+\shot{06a-airgap-run.png}{\texttt{make airgap-run}: the air-gap probe passes 3 of 3 checks
+(external HTTPS and \texttt{pip install} both fail, Ollama answers), then the agent processes
+the same input, \texttt{input\_sha256 c78972ce\ldots}, and prints the same profile at \$0.}
+
+% ---------------------------------------------------------------------------------------------
+\clearpage
+\section{Deployment, networking and access-control documentation}\label{deliverable:7}
+
+\input{build/deployment-a-d.tex}
+
+% ---------------------------------------------------------------------------------------------
+\clearpage
+\section{Comparison and recommendation}\label{deliverable:8}
+
+\input{build/deployment-e.tex}
+
+\end{document}
