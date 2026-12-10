@@ -345,11 +345,121 @@ infrastructure involved. The harness made 9 runs, 3 on each application. Mean ac
 
 ### On-prem side (Julian)
 
-_TODO M8._
+The agent code is the same image and the same `LLMClient` port. On-prem, `UW_LLM_BACKEND=ollama`
+picks `OllamaLLM`, which sends one `POST /api/chat` to a local Ollama server with the output
+JSON schema as Ollama's `format`. The adapter uses only the Python standard library, so the
+air-gapped image needs no extra package. The simulation runs on Julian's Mac with Docker
+(PLAN.md §2b, `onprem/README.md`).
+
+| What changes | AWS (both variants) | Simulated on-prem |
+|---|---|---|
+| Where the model runs | GPT-6.2 Sol at Azure Foundry or on Bedrock, run by someone else | `llama3.2:3b` in an Ollama container next to the agent, run by us |
+| Model version | Whatever the provider serves under the model id | Pinned: the exact model blobs copied in, and `ollama/ollama:0.40.21` pinned by digest |
+| Identity for the model call | API key, or the task role with SigV4 | None. Nothing outside the network can be called, so there is nothing to authenticate to |
+| Secrets | `OPENAI_API_KEY` in Secrets Manager for the OpenAI variant | None needed |
+| Network path to the model | NAT and the internet, or the `bedrock-runtime` endpoint | Docker network `uw-airgap`, created with `--internal`: the two containers reach each other and nothing else |
+| Where the application text goes | Foundry or Bedrock in us-east-1 | Never leaves the machine |
+| Packaging | `docker push` to ECR, and ECS pulls by digest | `docker save` to `onprem/artefacts/intake.tar` and `ollama.tar` while online, then `docker load` offline |
+| Python packages | Installed in the image at build time | The same image, so the same packages. `pip install` inside the container fails |
+| Model weights | Nothing to install | `make airgap-stage` copies only the `llama3.2:3b` manifest and blobs (about 2 GB) into a Docker volume |
+| Compute | Fargate, 0.25 vCPU and 0.5 GB, ARM64 | Docker Desktop on the Mac. No GPU inside Docker on a Mac, so the model runs on the CPU |
+| Logs | stdout to CloudWatch Logs through the `awslogs` driver | stdout in the terminal. The same redaction filter runs, so personal fields print as `[REDACTED]` |
+| Cost per run | About $0.0022 to $0.0026 in tokens, plus Fargate and network | $0 per token. The owner pays for hardware, power and the people who run it |
+
+#### Run output on the same test input
+
+`make airgap-up` loads both images from the tarballs, creates `uw-airgap` with `--internal`,
+and starts Ollama on it from the staged volume. `make airgap-run` then runs two commands in a
+fresh, read-only intake container on that network:
+
+1. `uw probe-airgap` passed 3 of 3 checks. HTTPS to `api.openai.com` failed with a name
+   resolution error, `pip install requests` found no index, and `http://ollama:11434/api/tags`
+   answered.
+2. `uw run docs/test_input.json --step intake` printed
+   `input_sha256 c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f`, the same
+   hash as the Bedrock run in CloudWatch, then the profile and
+   `model llama3.2:3b  tokens in 426 out 118 total 544  cost $0.000000`.
+
+The profile matches both AWS runs field for field: coverage `home`, sum insured 310000.0,
+one prior claim in 2022 for 18500.0, and every personal field `[REDACTED]`. The claim
+description is "Kitchen fire", the same as the Bedrock run and shorter than the OpenAI run's.
+The description is free text and is not scored (`eval/README.md`). The token counts differ
+from the AWS runs because Llama and GPT-6.2 Sol use different tokenisers and prompt formats,
+not because the prompt differs.
+
+Across the M7 eval, `llama3.2:3b` scored 1.000 on 9 of 9 runs, the same as GPT-6.2 Sol on both
+cloud paths (section E). On this input we saw no meaningful difference in output quality.
+
+#### Known gaps
+
+- A laptop is not an air-gapped site. The Mac itself stays online, and only the two containers
+  are cut off. The probe proves what the agent container can reach, not what the host can.
+- Ollama is a development server. It has no authentication on its API and is not built for
+  many concurrent requests (section D).
+- Traffic between the two containers is plain HTTP. On one host that is acceptable. Across
+  machines on a client network it would need TLS.
+- Logs go to the terminal only. A real site would ship them to the client's own log store,
+  with the same redaction.
+- The eval latencies for Ollama come from the native Mac install, which uses the GPU. The
+  containerised run is slower, because Docker on a Mac has no GPU.
 
 ## D. Air-gap considerations and why clients need on-prem (Julian)
 
-_TODO M8._
+### What an air gap breaks, and how this deployment handles it
+
+An air-gapped site has no connection to the internet at all. Three things this course has
+relied on every week stop working: calling an LLM API, pulling a base image from a public
+registry, and `pip install` from PyPI. Each one has to be brought inside the boundary in
+advance, through the client's approved transfer process.
+
+| What breaks | Handled here by | Proof |
+|---|---|---|
+| Calling an external LLM API | An open-weight model served inside the boundary by Ollama | The probe's HTTPS check fails, and the run still completes |
+| Pulling images from Docker Hub or ECR | Both images are built and pinned while online, saved with `docker save`, and loaded from tarballs with `docker load`. `make airgap-up` deletes the local images first, so the tarballs are what runs | `make airgap-up` output (screenshot 5) |
+| `pip install` | Every Python dependency is installed into the image at build time, with exact pins in `pyproject.toml` | The probe's `pip install` check fails |
+| Downloading model weights | The model's manifest and blobs are copied from the build machine into a Docker volume. Each blob is named by its SHA-256 digest, so the copy can be checked against the source | `ollama list` inside the container (screenshot 5) |
+| Live updates | None are possible. A new model, image or package means staging a new tarball and moving it in again | By design |
+
+On a real site, the tarballs and the model volume would cross the boundary through the
+client's transfer process, such as a reviewed physical transfer or a one-way data diode.
+Updates take days or weeks, not minutes. That is a good reason to pin every version, as this
+deployment does: the Ollama image by digest, the model by its blob digests, and Python
+packages by exact version.
+
+### Ollama for development, vLLM for production
+
+Ollama was the right tool for this lab. It installs in minutes and runs a small model on a
+laptop. It is not built for production. It serves few concurrent requests well, and it has no
+authentication. For a client's air-gapped production system, we would serve a larger
+open-weight model with vLLM on GPU servers inside the boundary. vLLM is built for many
+concurrent requests from many underwriters at once. The agent code would not change. vLLM
+serves an OpenAI-compatible API, so the backend would be one more entry in the `BACKENDS`
+table: either the existing `OpenAILLM` adapter pointed at an internal URL, if vLLM supports
+the API it calls, or a small new adapter. Only the model's location and the network path change.
+
+### Why regulated clients require on-prem
+
+"Compliance" is several separate pressures, and each points to a different design.
+
+- **Data residency.** Some regulators require that customer records stay inside a country or
+  region. A cloud region in the wrong country fails this, however secure it is.
+- **Data sovereignty.** Residency covers where data is stored, but an LLM call processes the
+  application text wherever the provider runs inference. A client has to trace every
+  processing step, not only storage. In our OpenAI variant, the full application text leaves
+  AWS for an Azure Foundry endpoint over the internet. That is exactly the step a sovereignty
+  review would stop.
+- **Third-party risk.** Every external service a regulated insurer adds needs a vendor risk
+  review: what the provider sees, how long it keeps it, and what happens in an outage or a
+  breach. That review can take months, and it can say no. Self-hosting adds no new vendor.
+- **Model risk management.** Underwriting decisions must be explainable and auditable. A
+  hosted model can change behaviour when the provider updates it, without the client seeing
+  the change. A self-hosted, version-pinned model stays the same until the client's own
+  validation approves a new version. Our eval harness (`uw eval`) is the kind of check that
+  validation would run before every model change.
+
+For this intake agent, the application text holds names, dates of birth, national IDs and
+postcodes. So an insurer under any of these pressures would treat the model call as the
+riskiest step in the pipeline, not the storage.
 
 ## E. Comparison and recommendation
 
@@ -401,4 +511,48 @@ the case for on-prem is control of the data, not price.
 
 ### Recommendation per client type (Julian and Niraj)
 
-_TODO M8._
+The first question for any client is which rule applies, because "strict data residency"
+can mean two different things.
+
+**A client whose rule is "in region".** The data must stay in a named country or region, and
+an approved cloud provider may process it there. **Recommend the Bedrock variant**, deployed in
+that region:
+
+- The application text goes from a private subnet through the `bedrock-runtime` VPC endpoint
+  to Bedrock in the same region. It never crosses the internet, and the VPC has no NAT
+  gateway and no internet gateway (section B).
+- There is no API key to store, rotate or leak. The task role signs each call, and both the
+  role and the endpoint policy allow only the one model.
+- It adds no new vendor if the client already uses AWS.
+- Check two things before committing. First, that the model is offered in the client's region.
+  Second, that the inference profile routes only to regions the rule allows. A cross-region
+  profile can route requests to other regions, so name the in-region model or a profile
+  limited to that geography in the IAM and endpoint policies. Ours routes from us-east-1 to
+  us-east-1 only (PLAN.md §9).
+
+**A client whose rule is "inside our own boundary".** No third party may process the data,
+the site is air-gapped, or model risk management requires a pinned model. **Recommend
+on-prem**: vLLM on GPU servers inside the client's network, serving a version-pinned
+open-weight model, with images, packages and weights staged in as section D describes.
+`llama3.2:3b` scored 1.000 on our three applications, which shows the pattern works.
+Three synthetic applications are not enough evidence for production, though. Before go-live,
+we would run the same eval harness on a larger labelled set of the client's own applications,
+including hard cases, and pick the smallest model that passes. The extra cost is hardware and the staff to run it,
+not tokens. For a regulated insurer, that cost is the price of meeting the rule.
+
+**A client without residency rules.** **Recommend the Bedrock variant on AWS** here as well.
+Both cloud variants run the same GPT-6.2 Sol and scored the same 1.000, so the choice is not
+about the model. Bedrock costs about 8% more per run ($0.0023 against $0.0022, under $2 more
+per 10,000 applications). For that, it removes the API key, the NAT gateway and the internet
+path, and it keeps one vendor and one bill. The OpenAI API variant is a reasonable choice only
+if the client already has an OpenAI or Azure agreement, or needs new models before Bedrock
+offers them.
+
+| Client | Recommendation | Why |
+|---|---|---|
+| Strict residency, "in region" | Bedrock in the client's region, through a VPC endpoint, no NAT | Text stays in region and off the internet; no key; no new vendor |
+| Strict residency, "inside our own boundary" | On-prem: vLLM, pinned open-weight model, staged dependencies | No third party sees the text; works air-gapped; the model only changes when the client approves it |
+| No residency rules | Bedrock on AWS (OpenAI API if the client already has that agreement) | Same model and accuracy; about 8% more per run buys no key, no NAT and one vendor |
+
+We would not recommend the OpenAI API variant to a strict-residency client of either kind.
+Its application text leaves AWS for a third party over the internet.
