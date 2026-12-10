@@ -87,6 +87,14 @@ def results_csv(rows: Sequence[ResultRow]) -> str:
     return buffer.getvalue()
 
 
+def read_results_csv(text: str) -> list[ResultRow]:
+    raise NotImplementedError
+
+
+def merge_results(legs: Sequence[Sequence[ResultRow]]) -> list[ResultRow]:
+    raise NotImplementedError
+
+
 def summarise(rows: Sequence[ResultRow]) -> list[BackendSummary]:
     """One summary per backend and model, in the order they first ran."""
     groups: dict[tuple[str, str], list[ResultRow]] = {}
