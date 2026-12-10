@@ -56,7 +56,12 @@ class EvalSettings:
 
 @dataclass(frozen=True, slots=True)
 class ResultRow:
-    """One run. Holds field names and numbers only, never a profile value (no PII)."""
+    """One run. Holds field names and numbers only, never a profile value (no PII).
+
+    ``error`` is the type of the error that ended a failed run, such as
+    ``ProviderUnavailableError``, and empty for a run that succeeded. Only the type: an
+    error message can quote the application or the model's output.
+    """
 
     backend: str
     model: str
@@ -72,6 +77,7 @@ class ResultRow:
     correct: int
     total: int
     wrong_fields: tuple[str, ...]
+    error: str
 
     @property
     def accuracy(self) -> float:
@@ -139,9 +145,11 @@ def _run_once(
         actual: Mapping[str, object] = call_with_retry(attempt, AGENT, policy, sleeper).model_dump(
             mode="json"
         )
-        outcome = OUTCOME_OK
-    except StepEscalatedError:
+        outcome, error = OUTCOME_OK, ""
+    except StepEscalatedError as escalated:
         actual, outcome = {}, OUTCOME_ESCALATED
+        # The error that ended the last attempt; call_with_retry chains it as the cause.
+        error = type(escalated.__cause__).__name__
     latency_ms = clock.monotonic_ms() - started_ms
 
     score = score_profile(case.expected, actual)
@@ -165,4 +173,5 @@ def _run_once(
         correct=score.correct,
         total=score.total,
         wrong_fields=score.wrong_fields,
+        error=error,
     )

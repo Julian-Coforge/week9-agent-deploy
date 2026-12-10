@@ -28,6 +28,7 @@ CSV_COLUMNS = (
     "total",
     "accuracy",
     "wrong_fields",
+    "error",
 )
 MARKDOWN_HEADER = (
     "| Backend | Model | Runs | Escalated | Mean accuracy | Retries "
@@ -79,6 +80,7 @@ def results_csv(rows: Sequence[ResultRow]) -> str:
             row.total,
             f"{row.accuracy:.3f}",
             ";".join(row.wrong_fields),
+            row.error,
         ]
         for row in rows
     )

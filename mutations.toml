@@ -673,3 +673,9 @@ name = "the eval runs Bedrock before Niraj's Bedrock results land"
 file = "src/underwriting/cli.py"
 old = 'EVAL_BACKENDS = ("ollama", "openai")'
 new = 'EVAL_BACKENDS = ("bedrock", "ollama", "openai")'
+
+[[mutation]]
+name = "the eval records a failed run's error message, which can hold PII"
+file = "src/underwriting/evaluation/harness.py"
+old = 'error = type(escalated.__cause__).__name__'
+new = 'error = str(escalated.__cause__)'
