@@ -533,7 +533,7 @@ Terraform landed on `infra/bedrock-variant` (2026-12-09, not yet applied). The r
 - `build_llm_with_backend_bedrock_returns_bedrock_llm`
 - `test_real_bedrock_complete_returns_text` (`slow` and `eval`, because it is a paid call; written, not yet run)
 
-**M7 (Julian)**
+**M7 (Julian)** Code landed on `feat/eval-harness`. The harness is a core package, `src/underwriting/evaluation/` (scorer, harness, report), so the style guard forbids it from importing an adapter; `uw eval` in the CLI wires it. It calls `intake_agent` in-process and retries with `call_with_retry`. The claim description is not scored; the national ID is compared on its last four characters; an extra field, an invented claim or a national ID copied into another field each add a failed check. The cost guard projects every run at 3 attempts from each backend's baseline token counts. `results.csv` records a failed run's error type, never its message. First real run on 2026-12-10: both GPT-6.2 Sol and llama3.2:3b scored 1.000 on 9 runs each (`eval/README.md`), so the optional Qwen or Gemma comparison row was not needed. Still open: `eval_merge_with_external_results_file_includes_bedrock_rows` and the Bedrock rows, which wait for Niraj's M6 results file.
 - `score_with_identical_profiles_returns_full_accuracy`
 - `score_with_one_wrong_field_returns_fraction`
 - `score_with_hallucinated_extra_field_counts_as_error`
