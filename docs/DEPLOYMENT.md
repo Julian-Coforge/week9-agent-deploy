@@ -11,6 +11,21 @@ starts with `cohort2-teamjulian-underwriting-`: `exec-openai`, `exec-bedrock`, `
 gets which template. `tests/unit/test_iam_policies.py` checks the exact action list, the allowed
 wildcards, the trust condition, and that every granted action has a row below.
 
+ECS uses the two kinds of role at different times. The ECS agent assumes the execution role to
+start the task: it pulls the image, reads the secret and writes the log stream. The application
+code receives only the task role's credentials. So the OpenAI key is readable by the agent that
+starts the container, and by nothing the container runs.
+
+| Role | Used as | Inline policies |
+|---|---|---|
+| `cohort2-teamjulian-underwriting-exec-openai` | Execution role of the OpenAI task | `execution-base`, `execution-secret` |
+| `cohort2-teamjulian-underwriting-exec-bedrock` | Execution role of the Bedrock task | `execution-base` |
+| `cohort2-teamjulian-underwriting-task-openai` | Task role of the OpenAI task | None |
+| `cohort2-teamjulian-underwriting-task-bedrock` | Task role of the Bedrock task | `task-bedrock` |
+
+Every role has the same trust policy, `trust.json.tftpl`. The table below has one row for each
+action that the policies grant.
+
 | Role | Permission | Resource | Why |
 |---|---|---|---|
 | Execution, both variants | `ecr:GetAuthorizationToken` | `*` | AWS does not support resource scoping for this action. Needed to get a pull token |
@@ -38,6 +53,64 @@ Deliberately left out:
   `GetSecretValue` without a separate grant.
 - `bedrock:InvokeModelWithResponseStream`. The agent does not stream.
 - X-Ray and ECS Exec permissions. Neither is used, and ECS Exec would open a shell into the task.
+- AWS Marketplace permissions. GPT-6.2 Sol is sold through AWS Marketplace, but the account
+  already has access, so the task role does not subscribe to anything.
+- A Bedrock API key. The Bedrock task signs its calls with the task role's credentials.
+
+### IAM was applied before any compute
+
+Niraj applied the roles and the empty secret first, alone, on 2026-12-09:
+
+```bash
+AWS_PROFILE=cohort2-admin terraform -chdir=infra/terraform apply -target=module.iam
+```
+
+`module.iam` builds every ARN from names and the account id, and reads no other module. So the
+command creates the four roles, their policies and the secret, and nothing else. The network,
+the ECR repository, the cluster and the log group followed at 18:58 UTC the same day. Those
+creation times were read from the account on 2026-12-10. Role creation times are readable only
+under the Admin role, so screenshot 1 shows them.
+
+### What the two Fargate runs proved
+
+Each task definition names its own pair of roles. These values were read from the account on
+2026-12-10 with `ecs:DescribeTaskDefinition`, under Power User. The account id is masked.
+
+| Task definition | `taskRoleArn` | `executionRoleArn` |
+|---|---|---|
+| `cohort2-teamjulian-underwriting-openai:2` | `arn:aws:iam::<ACCOUNT_ID>:role/cohort2-teamjulian-underwriting-task-openai` | `arn:aws:iam::<ACCOUNT_ID>:role/cohort2-teamjulian-underwriting-exec-openai` |
+| `cohort2-teamjulian-underwriting-bedrock:1` | `arn:aws:iam::<ACCOUNT_ID>:role/cohort2-teamjulian-underwriting-task-bedrock` | `arn:aws:iam::<ACCOUNT_ID>:role/cohort2-teamjulian-underwriting-exec-bedrock` |
+
+The OpenAI task ran on revision 1 on 2026-12-09. Revision 2 has the same roles and the newer
+image. This command reads the same fields:
+
+```bash
+aws ecs describe-task-definition --profile cohort2-power --region us-east-1 \
+  --task-definition cohort2-teamjulian-underwriting-bedrock \
+  --query 'taskDefinition.[taskDefinitionArn,taskRoleArn,executionRoleArn]'
+```
+
+Both tasks stopped with exit code 0 (section C). Each run therefore proved the permissions that
+it used:
+
+- **Image pull.** Both tasks pulled the image by digest. The four ECR actions on the one
+  repository ARN are enough.
+- **Logs.** Each task wrote 19 events to its own stream in the one log group. The
+  `:log-stream:*` resource is the right shape, and `logs:CreateLogGroup` is not needed.
+- **Secret.** The OpenAI task started with `OPENAI_API_KEY` set from the secret's ARN, and its
+  model call returned HTTP 200.
+- **Bedrock.** The Bedrock task's Converse call succeeded under `task-bedrock`. The two ARNs
+  are enough for a call through the `us.openai.gpt-6.2-sol` profile from us-east-1.
+
+No run tested a denial. No task tried to read the secret under `exec-bedrock`, or to call an AWS
+API under `task-openai`. Those limits rest on the policy files, and
+`tests/unit/test_iam_policies.py` and `tests/unit/test_terraform_guards.py` fail if a policy or
+the role table gains an entry. `make mutation` breaks each rule once and checks that a fast test
+fails.
+
+Screenshot 1 is the IAM console view of the four roles: the policy JSON, the trust policy with
+its `aws:SourceAccount` condition, and `task-openai` with no policies. Mask the account id in
+the trust policy and in every ARN before the screenshot goes into the PDF.
 
 ## B. Networking (Niraj)
 
@@ -90,15 +163,185 @@ Why it is built this way:
 - **Cost.** The interface endpoints cost about $1 a day while they exist, and the NAT gateway with
   its public IP about $1.20 a day (PLAN.md §4). Both are destroyed when no run is planned.
 
-The Bedrock variant's Terraform (M6) was applied on 2026-12-10: `bedrock-runtime`, its endpoint
-policy, the `task_bedrock` policy and the Bedrock task definition. One Bedrock task then ran in
-`private-bedrock` with no NAT and stopped with exit code 0 (PLAN.md §4, measured on Fargate in M6).
+### What exists in the account
+
+Read from the account on 2026-12-10 under Power User, with the EC2 `Describe*` calls filtered to
+the VPC. The OpenAI variant is off, so the VPC holds the Bedrock path only.
+
+| Resource | Value read |
+|---|---|
+| VPC `cohort2-teamjulian-underwriting-vpc` | `10.90.0.0/16`, DNS support and DNS hostnames on |
+| Subnets | One: `private-bedrock`, `10.90.0.0/24`, `us-east-1a`, `MapPublicIpOnLaunch: false` |
+| Route table `private-bedrock` | Two routes: `10.90.0.0/16` to `local`, and the S3 prefix list `pl-63a5400a` to the S3 gateway endpoint. No `0.0.0.0/0` route |
+| Internet gateways, NAT gateways, Elastic IPs | 0, 0 and 0 |
+| Security group `bedrock-task` | Inbound: no rules. Outbound: tcp 443 to the `endpoint` group, and tcp 443 to `pl-63a5400a` |
+| Security group `endpoint` | Inbound: tcp 443 from the `bedrock-task` group. Outbound: no rules |
+| Interface endpoints | `bedrock-runtime`, `ecr.api`, `ecr.dkr`, `logs`. Each is `available`, in `private-bedrock`, in the `endpoint` group, with private DNS on |
+| Gateway endpoint | `s3`, attached to the `private-bedrock` route table only |
+| `bedrock-runtime` endpoint policy | `bedrock:InvokeModel` on the inference-profile ARN and the foundation-model ARN, and nothing else |
+
+AWS also creates two things in every VPC, and Terraform leaves them alone. The main route table
+holds the local route only, and no subnet uses it. The default security group has AWS's default
+rules, and nothing is attached to it. The endpoints and the tasks each name their own group.
+
+### What the two Fargate runs proved
+
+- **OpenAI variant, 2026-12-09.** The task ran in `private-openai` with no public IP. It reached
+  the Foundry endpoint through the NAT gateway. Private DNS sends its ECR, CloudWatch Logs and
+  Secrets Manager calls to the interface endpoints. Niraj then applied with `enable_openai_variant=false`.
+  That apply destroyed `modules/nat`: the internet gateway, the NAT gateway, its Elastic IP, both
+  extra subnets, the OpenAI task group and the `secretsmanager` endpoint.
+- **Bedrock variant, 2026-12-10.** The task ran in `private-bedrock` with no public IP, while the
+  VPC had no NAT gateway, no internet gateway and no Elastic IP. The image pull, the log
+  stream and the Converse call all went through the endpoints.
+
+Measurements for both runs are in section C.
+
+Screenshot 4 is the VPC console view of the table above: the `private-bedrock` route table, the
+two security groups and the endpoint list. The plan also lists the `private-openai` route table
+while the NAT is up. That path no longer exists, so the PDF shows it only if the variant is
+turned on again for the capture.
 
 ## C. Architecture changes between AWS and on-prem
 
 ### AWS side (Niraj)
 
-_TODO M8._
+The agent is the same on every backend. `uw run docs/test_input.json` loads the application,
+calls the model through the `LLMClient` port and prints an `ApplicantProfile`. `cli.build_llm`
+reads `UW_LLM_BACKEND` and picks one adapter from the `BACKENDS` table. The core never imports
+an adapter or an SDK, and `tests/test_style_guard.py` holds that rule. So the two AWS variants
+run one image, and they differ only in the task definition.
+
+| What changes | OpenAI variant on AWS | Bedrock variant on AWS |
+|---|---|---|
+| Adapter | `OpenAILLM`, the `openai` SDK | `BedrockLLM`, boto3 Converse |
+| Where the model runs | GPT-6.2 Sol behind an Azure Foundry endpoint, outside AWS | GPT-6.2 Sol on Bedrock in us-east-1, through the `us.openai.gpt-6.2-sol` profile |
+| Identity for the model call | An API key | The task role, signed with SigV4. No key exists |
+| Secret | `OPENAI_API_KEY` in Secrets Manager. The execution role reads the secret, and ECS sets the variable at start | None |
+| Network path to the model | NAT gateway, then the internet | `bedrock-runtime` interface endpoint. The call stays on the AWS network |
+| Where the application text goes | To the Foundry resource | To Bedrock in us-east-1 |
+| Extra infrastructure | Public subnet, internet gateway, NAT gateway, Elastic IP, `secretsmanager` endpoint | One more interface endpoint |
+| Token price per million | $2 input, $10 output | $2.20 input, $11 output |
+
+Both variants share the rest of the AWS setup:
+
+- **Packaging.** One image, built for arm64 and pushed to ECR under an immutable tag. The task
+  definition names the image by digest. The base image is pinned by digest, the process runs as
+  the non-root user `uw`, and the root filesystem is read-only.
+- **Compute.** A one-off Fargate task with 0.25 vCPU and 0.5 GB on ARM64. No service, no load
+  balancer and no public IP exist.
+- **Configuration.** Environment variables in the task definition. No `.env` file is in the
+  image, because the `Dockerfile` copies named paths only.
+- **Logs.** The `awslogs` driver sends stdout to the log group
+  `/cohort2-teamjulian-underwriting/intake`, which keeps events for 7 days. The redaction filter
+  runs inside the process, so personal fields are replaced before a line leaves the container.
+- **Provisioning.** Terraform creates everything, and `scripts/aws_run_task.sh` builds
+  `aws ecs run-task` from the Terraform output.
+
+#### Build, push and deploy
+
+The steps are in the top-level `README.md` under "Release to AWS". Niraj ran them twice.
+
+| | OpenAI variant (M5) | Bedrock variant (M6) |
+|---|---|---|
+| Image tag, the git commit | `77bfa7e` | `404e23c` |
+| Image digest | `sha256:a6531d2a7b96964698d685a468b5337695baadcc0743954d6a1f6ed1d319eaa7` | `sha256:493339a400e2aa7b6b49a071aa24c9e0cdfcb7464dc9ba8449e378667023272b` |
+| Pushed to ECR (UTC) | 2026-12-09 19:01 | 2026-12-10 14:21 |
+| Task definition run | `cohort2-teamjulian-underwriting-openai:1` | `cohort2-teamjulian-underwriting-bedrock:1` |
+| Image last pulled (UTC) | 2026-12-09 19:18 | 2026-12-10 14:44 |
+
+The tags, digests and times were read from ECR on 2026-12-10. The second image exists because
+the first one predates the Bedrock adapter. Screenshot 2 is the terminal for these steps:
+`docker buildx build`, `docker push` with the digest, the `terraform apply` summary,
+`aws ecs run-task`, and `aws ecs describe-tasks` with both role ARNs and `lastStatus`.
+
+#### Run output on the same test input
+
+Both tasks ran `docs/test_input.json`, application APP-003. The numbers come from PLAN.md §4,
+and the log lines were read again from CloudWatch on 2026-12-10.
+
+| | OpenAI variant | Bedrock variant |
+|---|---|---|
+| Run time (UTC) | 2026-12-09 19:18 | 2026-12-10 14:44 |
+| Result | `STOPPED`, exit code 0 | `STOPPED`, exit code 0 |
+| Container run time | 7 seconds | 4 seconds |
+| Image pull to task stop | 42 seconds | 36 seconds |
+| Tokens, input and output | 548 and 136 | 548 and 123 |
+| Token cost | $0.002456 | $0.002559 |
+| Fargate cost | $0.0002 | $0.0002 |
+| Log events | 19 | 19 |
+| Events that match a national ID pattern | 0 | 0 |
+
+The Bedrock task's log stream, `bedrock/intake/f3fdc76786764dd8ab156fab5c25b18c`, in full:
+
+```text
+input_sha256 c78972ce7e1c0473af673dcfd537b4f46be12a60dbbda4f7da27e272be84a73f
+intake_agent  APP-003
+{
+  "application_id": "APP-003",
+  "full_name": "[REDACTED]",
+  "date_of_birth": "[REDACTED]",
+  "national_id": "[REDACTED]",
+  "coverage_type": "home",
+  "sum_insured_usd": 310000.0,
+  "property_postcode": "[REDACTED]",
+  "declared_prior_claims": [
+    {
+      "year": 2022,
+      "amount_usd": 18500.0,
+      "description": "Kitchen fire"
+    }
+  ]
+}
+model us.openai.gpt-6.2-sol  tokens in 548 out 123 total 671  cost $0.002559
+```
+
+The OpenAI task's stream, `openai/intake/851ba0a082c04ae1bce6270638448629`, holds the same
+profile. Three lines differ. The first line is the SDK's request line, which names the Foundry
+host. The claim description is longer, "Kitchen fire; the kitchen has since been fully rewired
+and refitted." The cost line is
+`model gpt-6.2-sol  tokens in 548 out 136 total 684  cost $0.002456`.
+
+The national ID check counts the events in each stream that match `[0-9]{3}-[0-9]{2}-[0-9]{4}`.
+Each stream had 19 events and 0 matches on 2026-12-10. Every field on the redaction list prints
+as `[REDACTED]`. Screenshot 3 is the CloudWatch view of the two streams.
+
+The eval harness also ran against Bedrock from Niraj's laptop on 2026-12-10, with no
+infrastructure involved. The harness made 9 runs, 3 on each application. Mean accuracy was
+1.000 with 0 retries, and the mean cost was $0.002326 a run. The rows are in
+`eval/results_bedrock.csv`.
+
+#### What changed from the plan during the build
+
+- **Two Bedrock ARNs, not four.** The model card lists three destination Regions for the `us.`
+  profile. Called from us-east-1, the profile routes to us-east-1 only, so the task role and the
+  endpoint policy name one profile ARN and one model ARN (PLAN.md §9).
+- **One more wildcard.** `logs:PutLogEvents` acts on a log stream, and the stream name holds the
+  task id. The rule now allows `:log-stream:*` on the one log group (PLAN.md D10).
+- **Two execution roles and two private subnets.** The plan's diagram shows one of each. Two
+  roles keep the secret away from the Bedrock task. Two subnets keep a default route away from
+  the Bedrock path, even while the NAT gateway exists (PLAN.md D11).
+- **S3 egress rule.** ECR serves image layers from S3 addresses outside the VPC range. The task
+  group needs an egress rule to the S3 prefix list, or the pull fails.
+- **Foundry, not api.openai.com.** The lab's key is provisioned through Azure Foundry. The task
+  definition sets `OPENAI_BASE_URL` from a Terraform variable (`docs/INCIDENTS.md`, 2026-12-09).
+
+#### Known gaps
+
+- The cost line has no `backend` or `run_id` field, although `CLAUDE.md` requires both. The
+  model id and the stream prefix identify the backend.
+- The OpenAI run printed no `input_sha256`, because its image predates that line. The two AWS
+  runs are tied by the same file path in the same repo, not by two matching hashes.
+- The run prints no `run_complete` line. The exit code from `aws ecs describe-tasks` stands in
+  for it, and ECS no longer returns the two stopped tasks.
+- The OpenAI SDK's request line logs the Foundry host name. The line holds no key and no
+  applicant data.
+- The OpenAI variant's token cost uses the OpenAI list price. The Foundry rate is not yet
+  checked against a bill.
+- The architecture diagram still shows one execution role, one private subnet and the old log
+  group name (PLAN.md, architecture diagram).
+- Section A's limits on `exec-bedrock` and `task-openai` are tested as policy content, not by a
+  denied call.
 
 ### On-prem side (Julian)
 
