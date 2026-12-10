@@ -4,6 +4,7 @@ Usage:
     uw run --step intake docs/test_input.json
     uw run --step intake --request-timeout 0.001 <file>   (a real SDK timeout, transient exit)
     uw probe-airgap                                        (inside the air-gapped container)
+    uw eval --backend openai --backend ollama --repeats 3  (scores every app, WEE-14)
 
 Week 9 deploys the intake agent only, so this is the Week 8 CLI cut down to its intake
 path (WEE-5). ``build_llm`` picks the backend from ``UW_LLM_BACKEND`` and the model from
@@ -24,6 +25,15 @@ from underwriting.agents.intake import intake_agent
 from underwriting.airgap_probe import run_airgap_probe_from_environment
 from underwriting.domain.errors import PermanentError, TransientError
 from underwriting.domain.models import RawApplication
+from underwriting.evaluation.harness import (
+    DEFAULT_MAX_COST_USD,
+    BackendPlan,
+    CostLimitError,
+    EvalCase,
+    EvalSettings,
+    run_eval,
+)
+from underwriting.evaluation.report import results_csv, results_markdown, summarise
 from underwriting.observability.pricing import call_cost_usd
 from underwriting.observability.redaction import (
     PiiRedactionFilter,
@@ -32,7 +42,7 @@ from underwriting.observability.redaction import (
     redact_text,
 )
 from underwriting.observability.usage import UsageRecorder
-from underwriting.ports import LLMClient
+from underwriting.ports import Clock, LLMClient, Sleeper
 
 DEFAULT_BACKEND = "openai"
 # Week 9 default for the OpenAI API backend (PLAN.md D15).
@@ -42,6 +52,18 @@ REQUEST_TIMEOUT_SECONDS = 60.0
 
 LOG_HANDLER_NAME = "uw-stdout"
 PROBE_COMMAND = "probe-airgap"
+EVAL_COMMAND = "eval"
+
+# Backends ``uw eval`` runs. Bedrock joins once Niraj's Bedrock results file lands (WEE-13).
+EVAL_BACKENDS = ("ollama", "openai")
+DEFAULT_EVAL_REPEATS = 3
+APPLICATIONS_DIR = Path("data") / "applications"
+EXPECTED_DIR = Path("eval") / "expected"
+BASELINE_DIR = Path("eval") / "baseline"
+RESULTS_CSV = Path("eval") / "results.csv"
+RESULTS_MARKDOWN = Path("eval") / "results.md"
+# Each backend's cost is projected from its recorded run on the frozen test input.
+BASELINE_FILE = "app_003_{backend}.json"
 
 EXIT_OK = 0
 EXIT_PERMANENT_FAILURE = 2
@@ -178,6 +200,103 @@ def build_llm_from_environment(
     return build_llm(os.environ, timeout_seconds)
 
 
+# ---------- uw eval (WEE-14) ----------
+def load_eval_cases(applications_dir: Path, expected_dir: Path) -> list[EvalCase]:
+    """Each application file, paired with the expected profile of the same file name."""
+    return [
+        EvalCase(
+            application=load_application(path),
+            expected=json.loads((expected_dir / path.name).read_text()),
+            input_sha256=input_sha256(path),
+        )
+        for path in sorted(applications_dir.glob("*.json"))
+    ]
+
+
+def load_backend_plan(backend: str, baseline_dir: Path) -> BackendPlan:
+    """The backend's model and token counts, read from its recorded baseline run."""
+    baseline = json.loads((baseline_dir / BASELINE_FILE.format(backend=backend)).read_text())
+    return BackendPlan(
+        backend=backend,
+        model=baseline["model"],
+        estimated_input_tokens=baseline["input_tokens"],
+        estimated_output_tokens=baseline["output_tokens"],
+    )
+
+
+def run_eval_command(
+    backends: Sequence[str],
+    settings: EvalSettings,
+    llm_for_backend: Callable[[str], LLMClient],
+    root: Path,
+    out: TextIO,
+    clock: Clock,
+    sleeper: Sleeper,
+) -> int:
+    """Run the eval, write ``eval/results.csv`` and ``eval/results.md``, print the table.
+
+    Over the cost limit, it prints why and writes nothing. Nothing printed or written holds
+    a profile value: rows carry field names and numbers only.
+    """
+    cases = load_eval_cases(root / APPLICATIONS_DIR, root / EXPECTED_DIR)
+    plans = [load_backend_plan(backend, root / BASELINE_DIR) for backend in backends]
+    try:
+        rows = run_eval(
+            plans, cases, settings, lambda plan: llm_for_backend(plan.backend), clock, sleeper
+        )
+    except CostLimitError as error:
+        print(f"eval refused: {error}", file=out)
+        return EXIT_PERMANENT_FAILURE
+    table = results_markdown(summarise(rows))
+    (root / RESULTS_CSV).write_text(results_csv(rows))
+    (root / RESULTS_MARKDOWN).write_text(table)
+    print(table, file=out)
+    print(f"wrote {RESULTS_CSV} and {RESULTS_MARKDOWN}", file=out)
+    return EXIT_OK
+
+
+EvalCommand = Callable[[Sequence[str], EvalSettings, TextIO], int]
+"""Runs ``uw eval`` for ``(backends, settings, out)``; tests pass a recording fake."""
+
+
+def run_eval_from_environment(
+    backends: Sequence[str], settings: EvalSettings, out: TextIO
+) -> int:  # pragma: no cover - real models, real clock: exercised by running `uw eval`
+    from dotenv import load_dotenv
+
+    from underwriting.adapters.system_clock import SystemClock
+    from underwriting.adapters.system_sleeper import SystemSleeper
+
+    load_dotenv()
+
+    def llm_for_backend(backend: str) -> LLMClient:
+        return build_llm({**os.environ, "UW_LLM_BACKEND": backend})
+
+    return run_eval_command(
+        backends, settings, llm_for_backend, Path.cwd(), out, SystemClock(), SystemSleeper()
+    )
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected a whole number, got {value!r}") from None
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"must be positive, got {value!r}")
+    return number
+
+
+def _positive_usd(value: str) -> float:
+    try:
+        amount = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected dollars, got {value!r}") from None
+    if amount <= 0:
+        raise argparse.ArgumentTypeError(f"cost limit must be positive, got {value!r}")
+    return amount
+
+
 def _positive_seconds(value: str) -> float:
     try:
         seconds = float(value)
@@ -210,6 +329,29 @@ def _parser() -> argparse.ArgumentParser:
         PROBE_COMMAND,
         help="check this container cannot reach the internet or PyPI but can reach Ollama",
     )
+    evaluate = commands.add_parser(
+        EVAL_COMMAND, help="score every sample application on each backend (paid for openai)"
+    )
+    evaluate.add_argument(
+        "--backend",
+        action="append",
+        choices=EVAL_BACKENDS,
+        help="a backend to evaluate; repeat for more (default: all of them)",
+    )
+    evaluate.add_argument(
+        "--repeats",
+        type=_positive_int,
+        default=DEFAULT_EVAL_REPEATS,
+        help=f"runs per application per backend (default {DEFAULT_EVAL_REPEATS})",
+    )
+    evaluate.add_argument(
+        "--max-cost-usd",
+        type=_positive_usd,
+        default=DEFAULT_MAX_COST_USD,
+        metavar="USD",
+        help="refuse to start if the worst-case cost is over this many dollars "
+        f"(default {DEFAULT_MAX_COST_USD:.0f})",
+    )
     return parser
 
 
@@ -219,10 +361,12 @@ def main(
     out: TextIO = sys.stdout,
     root_logger: logging.Logger | None = None,
     airgap_probe: Callable[[TextIO], int] = run_airgap_probe_from_environment,
+    eval_command: EvalCommand = run_eval_from_environment,
 ) -> int:
     """Entry point. ``llm_factory(timeout)`` builds the model client; tests pass fakes.
 
     ``airgap_probe(out)`` runs the air-gap checks for ``uw probe-airgap`` (WEE-11).
+    ``eval_command(backends, settings, out)`` runs ``uw eval`` (WEE-14).
 
     Logging is configured before anything else runs, so no line escapes redaction.
     """
@@ -230,6 +374,9 @@ def main(
     args = _parser().parse_args(argv)
     if args.command == PROBE_COMMAND:
         return airgap_probe(out)
+    if args.command == EVAL_COMMAND:
+        settings = EvalSettings(repeats=args.repeats, max_cost_usd=args.max_cost_usd)
+        return eval_command(args.backend or list(EVAL_BACKENDS), settings, out)
     print(f"input_sha256 {input_sha256(args.application)}", file=out)
     application = load_application(args.application)
     llm = llm_factory(args.request_timeout)

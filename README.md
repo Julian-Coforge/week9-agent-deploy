@@ -53,6 +53,20 @@ schema change.
 
 Each run prints the profile, then the model, token counts and cost for every call. Stdout is the log stream on Fargate, so the printed profile and every log line pass through the PII redaction filter (PLAN.md §5): names, dates of birth, national IDs, emails, postcodes and the submitted text show as `[REDACTED]`.
 
+## Running the eval
+
+```bash
+uw eval                                   # both backends, 3 repeats, refuses over $1
+uw eval --backend ollama --repeats 1      # free: Ollama only
+```
+
+`uw eval` runs the intake agent on all three sample applications on each backend, scores every
+profile against `eval/expected/`, and writes `eval/results.csv` and `eval/results.md` (see
+[eval/README.md](eval/README.md)). The `openai` backend is paid: about $0.02 for 9 runs. Before
+any call, the eval works out the worst case (every run using all 3 attempts) and stops if that
+is over `--max-cost-usd`. Bedrock is not an eval backend yet: its results come from Niraj's M6
+run.
+
 ## Running the intake image
 
 ```bash

@@ -4,7 +4,7 @@ Rules enforced (aaa-unit-testing and production-code-standards skills):
 - every test makes one to four assertions (an ``assert`` or a ``pytest.raises`` block);
 - no ``if`` / ``for`` / ``while`` / ``try`` in a test body;
 - every ``pytest.mark.parametrize`` passes ``ids=``;
-- the core (``domain``, ``agents``, ``pipeline``) never imports an edge
+- the core (``domain``, ``agents``, ``pipeline``, ``evaluation``) never imports an edge
   (``adapters``, ``cli``) or a vendor SDK (``anthropic``, ``boto3``);
 - each vendor SDK is imported by exactly one adapter module (architecture-tests skill).
 """
@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TEST_FILES = sorted((ROOT / "tests").rglob("test_*.py"))
 CORE_FILES = sorted(
     path
-    for package in ("domain", "agents", "pipeline")
+    # The eval harness is core too: it gets its model client and clock injected (WEE-14).
+    for package in ("domain", "agents", "pipeline", "evaluation")
     for path in (ROOT / "src" / "underwriting" / package).rglob("*.py")
 )
 FORBIDDEN_IN_CORE = (
