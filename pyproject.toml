@@ -43,7 +43,7 @@ dev = [
     # boto3 ships no types and mypy and pyright both run strict (M6). Type stubs only, so they
     # stay out of the image: the adapter imports the client type under TYPE_CHECKING.
     "botocore-stubs==1.43.126",
-    "types-boto3[bedrock-runtime]==1.44.21",
+    "types-boto3[bedrock-runtime]==1.44.23",
     "types-boto3-bedrock-runtime==1.44.8",
 ]
 
