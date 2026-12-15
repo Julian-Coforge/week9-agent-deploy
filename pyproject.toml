@@ -39,7 +39,7 @@ dev = [
     # `make mutation` can break them with no Terraform binary or credentials. Ships py.typed.
     "python-hcl2==8.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     # boto3 ships no types and mypy and pyright both run strict (M6). Type stubs only, so they
     # stay out of the image: the adapter imports the client type under TYPE_CHECKING.
     "botocore-stubs==1.43.126",
